@@ -17,6 +17,26 @@ VOICE_TA = os.environ.get("TTS_VOICE_TA", "ta-IN-ValluvarNeural")           # Ta
 VOICE_FALLBACKS = {"en": ["en-IN-NeerjaNeural", "en-US-AvaMultilingualNeural"],
                    "ta": ["ta-IN-PallaviNeural"]}
 HANDLE = "@pesalam.english"
+
+# ---- ebooks being sold (change names/descriptions with repo Variables, no code edit needed) ----
+# Posts never show the book name or price. They say: comment a KEYWORD -> an automation
+# (ManyChat etc.) sends the landing-page link in a DM. Keywords must match that automation.
+EBOOKS = [
+    {"name": "beginner",
+     "keyword": (os.environ.get("EBOOK1_KEYWORD") or "START").upper(),
+     "level": "beginner-friendly",
+     "desc": os.environ.get("EBOOK1_DESC") or
+     "A beginner-friendly spoken English guide for Tamil speakers: daily-use phrases, simple sentences, "
+     "common mistakes and easy Tamil explanations."},
+    {"name": "interview",
+     "keyword": (os.environ.get("EBOOK2_KEYWORD") or "INTERVIEW").upper(),
+     "level": "advanced, for job interviews",
+     "desc": os.environ.get("EBOOK2_DESC") or
+     "An advanced guide to speak confidently in English job interviews: strong answers, useful phrases, "
+     "common mistakes to avoid and Tamil explanations."},
+]
+POST_TYPE = (os.environ.get("POST_TYPE") or "auto").lower()          # auto | promo | value
+PROMO_EVERY = int(os.environ.get("PROMO_EVERY") or 3)                # every 3rd post is a sales post
 IG_BASE = "https://graph.instagram.com/v23.0"
 HISTORY_FILE = "used.json"
 
@@ -152,22 +172,48 @@ def fit(draw, text, font_path, sizes, max_w, max_h, lh=1.25):
     return f, lines, int(s * lh)
 
 
+def add_logo(img, y=120, size_px=150):
+    """If a file named logo.png exists in the repo, put it (as a circle) at the top."""
+    if not os.path.exists("logo.png"):
+        return
+    try:
+        logo = Image.open("logo.png").convert("RGBA").resize((size_px, size_px))
+        mask = Image.new("L", (size_px, size_px), 0)
+        ImageDraw.Draw(mask).ellipse([0, 0, size_px - 1, size_px - 1], fill=255)
+        img.paste(logo, ((img.width - size_px) // 2, y), mask)
+    except Exception as e:
+        print("logo.png skipped:", e)
+
+
 def draw_frame(label, color, big, small, cta, palette, font_path, out,
-               size=(1080, 1920), center=0.41, handle_y=None, extra=""):
+               size=(1080, 1920), center=0.41, handle_y=None, extra="",
+               bg_only=False, text_only=False):
+    """bg_only = save only the gradient background (+logo).
+    text_only = save only the text on a transparent layer (so it can be animated in).
+    Neither = the full picture (used for carousel slides)."""
     w, h = size
     handle_y = handle_y or int(h * 0.755)
     top, bot = palette
-    img = Image.new("RGB", (w, h))
-    d = ImageDraw.Draw(img)
-    for y in range(h):
-        t = y / h
-        d.line([(0, y), (w, y)], fill=tuple(int(top[i] * (1 - t) + bot[i] * t) for i in range(3)))
-    ov = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    od = ImageDraw.Draw(ov)
-    od.ellipse([-250, -200, 450, 500], fill=color + (38,))
-    od.ellipse([w - 430, h - 700, w + 270, h + 0], fill=color + (30,))
-    img = Image.alpha_composite(img.convert("RGBA"), ov).convert("RGB")
-    d = ImageDraw.Draw(img)
+    if text_only:
+        img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        d = ImageDraw.Draw(img)
+    else:
+        img = Image.new("RGB", (w, h))
+        d = ImageDraw.Draw(img)
+        for y in range(h):
+            t = y / h
+            d.line([(0, y), (w, y)], fill=tuple(int(top[i] * (1 - t) + bot[i] * t) for i in range(3)))
+        ov = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        od = ImageDraw.Draw(ov)
+        od.ellipse([-250, -200, 450, 500], fill=color + (38,))
+        od.ellipse([w - 430, h - 700, w + 270, h + 0], fill=color + (30,))
+        img = Image.alpha_composite(img.convert("RGBA"), ov).convert("RGB")
+        if size[1] > 1500:          # reel only: logo at top
+            add_logo(img)
+        if bg_only:
+            img.save(out)
+            return
+        d = ImageDraw.Draw(img)
 
     max_w = w - 220
     bf, blines, blh = fit(d, big, font_path, range(112, 50, -4), max_w, int(h * 0.34))
@@ -259,15 +305,84 @@ Return ONLY JSON with keys:
     return kind, data, key
 
 
-OUTRO_TA = "தினமும் இது மாதிரி இங்கிலீஷ் டிப்ஸ் வேணும்னா, ஃபாலோ பண்ணுங்க! சேவ் பண்ணி, ஃபிரண்ட்ஸ்க்கு ஷேர் பண்ணுங்க!"
+def cta_voice(seg, kw):
+    """Spoken call-to-action on the last slide: Tamil voice, then the keyword in English, then Tamil again."""
+    return [(seg, "முழு கைடு வேணும்னா, கமெண்ட்ல இந்த வார்த்தையை டைப் பண்ணுங்க", "ta"),
+            (seg, kw, "en"),
+            (seg, "லிங்க் உங்க DM-ல வந்துடும்!", "ta")]
 
 
-def reel_frames(kind, d):
-    """Structure: HOOK -> lesson -> EXAMPLE -> FOLLOW (outro).
-    Returns (frames, voice_items) where voice_items = [(frame_index, text_to_speak)]."""
+def current_keyword(history):
+    """Keyword of the guide that the next sales post will talk about."""
+    return EBOOKS[(len(history) // PROMO_EVERY) % len(EBOOKS)]["keyword"]
+
+
+def is_promo(history):
+    if POST_TYPE == "promo":
+        return True
+    if POST_TYPE == "value":
+        return False
+    return len(history) % PROMO_EVERY == PROMO_EVERY - 1
+
+
+def promo_content(history):
+    eb = EBOOKS[(len(history) // PROMO_EVERY) % len(EBOOKS)]
+    prompt = f"""{INTRO}
+You are making a helpful, friendly Instagram post that quietly introduces a complete guide ({eb['level']}) to the audience.
+About the guide: {eb['desc']}
+IMPORTANT STYLE RULES: It must NOT feel like an advertisement. Sound like a friend sharing something useful.
+Never use the words: buy, sale, price, offer, discount, order, purchase, ebook, book, PDF, download, pay, paid, free.
+Never mention any name of the guide or any price. Do not invent facts, guarantees, testimonials, page counts or numbers. Do not promise jobs or results. Use only the "About the guide" line plus general benefits.
+
+Return ONLY JSON with keys:
+- "hook": scroll-stopping Tanglish line about the audience's problem (max 9 words)
+- "hook_ta": the same hook in TAMIL SCRIPT, spoken-style Tamil (max 12 words), for a Tamil voice to read
+- "pain": the problem the viewer has, in Tanglish (max 12 words)
+- "pain_ta": the same in TAMIL SCRIPT (max 14 words)
+- "tagline": one short Tanglish line saying what the full guide helps them do (max 10 words)
+- "tagline_ta": the same in TAMIL SCRIPT (max 14 words)
+- "benefits": array of exactly 3 short Tanglish benefits (max 7 words each)
+- "benefits_ta": all 3 benefits in ONE TAMIL SCRIPT sentence (max 24 words)
+- "caption": Tanglish caption: a hook line, 3 short helpful lines, and one easy question to comment. Do NOT include any call-to-action, link, keyword or hashtag line (it is added separately).
+- "hashtags": array of 5 relevant hashtags starting with #"""
+    data = gemini_json(prompt)
+    for k in ("hook", "hook_ta", "pain", "pain_ta", "tagline", "tagline_ta", "benefits", "benefits_ta",
+              "caption", "hashtags"):
+        if not data.get(k):
+            raise RuntimeError(f"Gemini promo response missing '{k}': {data}")
+    if len(data["benefits"]) < 3:
+        raise RuntimeError(f"Promo needs 3 benefits: {data}")
+    return data, eb, "PROMO: " + eb["name"]
+
+
+def promo_reel_frames(d, eb):
+    kw = eb["keyword"]
+    b = d["benefits"][:3]
+    frames = [("HEY!", GOLD, d["hook"], "", ""),
+              ("PROBLEM", RED, d["pain"], "", ""),
+              ("THE FIX", GREEN, d["tagline"], "", ""),
+              ("INSIDE", PURPLE, " • ".join(b), "", ""),
+              ("FULL GUIDE", ORANGE, f'Comment "{kw}"', "Link ungalukku DM-la varum", "")]
+    voice = [(0, d["hook_ta"], "ta"), (1, d["pain_ta"], "ta"),
+             (2, d["tagline_ta"], "ta"), (3, d["benefits_ta"], "ta")] + cta_voice(4, kw)
+    return frames, voice
+
+
+def build_caption(data, promo, kw):
+    cap = data["caption"].strip()
+    if promo:
+        cap += f'\n\nFull guide venum-na ippo comment pannunga: "{kw}" \U0001F447\nLink ungalukku DM-la varum \U0001F4E9'
+    else:
+        cap += f'\n\nInnum detail-a full guide venum-na comment pannunga: "{kw}" \U0001F447\nLink DM-la varum \U0001F4E9'
+    return cap + "\n\n" + " ".join(data["hashtags"])
+
+
+def reel_frames(kind, d, kw):
+    """Structure: HOOK -> lesson -> EXAMPLE -> comment-keyword outro.
+    Returns (frames, voice_items) where voice_items = [(frame_index, text_to_speak, lang)]."""
     hook = (d["hook"], GOLD)
-    outro = ("FOLLOW", GOLD, "Daily English tips-ku follow pannunga!",
-             "Save pannunga & friends-ku share pannunga", "")
+    outro = ("FULL GUIDE", GOLD, f'Comment "{kw}"',
+             "Full guide link DM-la varum", "")
     hook_frame = ("ENGLISH TIP", hook[1], hook[0], "Full-a paarunga", "")
     if kind == "phrase":
         frames = [hook_frame,
@@ -278,8 +393,7 @@ def reel_frames(kind, d):
         voice = [(0, d["hook_ta"], "ta"),
                  (1, d["phrase"], "en"),
                  (2, d["meaning_ta"], "ta"),
-                 (3, d["example"], "en"), (3, d["example_meaning_ta"], "ta"),
-                 (4, OUTRO_TA, "ta")]
+                 (3, d["example"], "en"), (3, d["example_meaning_ta"], "ta")] + cta_voice(4, kw)
     else:
         frames = [hook_frame,
                   ("WRONG", RED, d["wrong"], "", ""),
@@ -289,8 +403,7 @@ def reel_frames(kind, d):
         voice = [(0, d["hook_ta"], "ta"),
                  (1, d["wrong"], "en"), (1, "இது தப்பு!", "ta"),
                  (2, "சரியா இப்படி சொல்லணும்", "ta"), (2, d["right"], "en"), (2, d["reason_ta"], "ta"),
-                 (3, d["example"], "en"), (3, d["example_meaning_ta"], "ta"),
-                 (4, OUTRO_TA, "ta")]
+                 (3, d["example"], "en"), (3, d["example_meaning_ta"], "ta")] + cta_voice(4, kw)
     return frames, voice
 
 
@@ -341,14 +454,17 @@ def make_pad(dur, out="pad.wav"):
     return out
 
 
+def make_whoosh(out="whoosh.wav"):
+    run(["ffmpeg", "-y", "-f", "lavfi", "-i", "anoisesrc=d=0.5:c=pink:r=44100:a=0.6",
+         "-af", "highpass=f=400,lowpass=f=3500,afade=t=in:st=0:d=0.2,afade=t=out:st=0.2:d=0.3,"
+                "aformat=channel_layouts=stereo", out])
+    return out
+
+
 def base_len(label):
-    if label == "ENGLISH TIP":
-        return 3.0      # hook
-    if label == "FOLLOW":
-        return 3.8      # outro
-    if label == "EXAMPLE":
-        return 4.5
-    return 3.4
+    return {"ENGLISH TIP": 2.8, "HEY!": 2.8,                      # hooks
+            "FULL GUIDE": 4.0,                                        # last slide (comment keyword)
+            "EXAMPLE": 4.2, "INSIDE": 4.2}.get(label, 3.0)
 
 
 def build_reel(frames, voice_items, out="reel.mp4"):
@@ -371,17 +487,33 @@ def build_reel(frames, voice_items, out="reel.mp4"):
             seg_lens.append(base)
     total = sum(seg_lens)
 
+    seg_starts = [sum(seg_lens[:i]) for i in range(n_seg)]
+    # thin progress line at the top that slowly fills across the whole reel
+    Image.new("RGBA", (1080, 12), (255, 255, 255, 200)).save("bar.png")
+
     segs = []
     for i, (label, color, big, small, cta) in enumerate(frames):
-        png = f"frame{i}.png"
-        draw_frame(label, color, big, small, cta, palette, font_path, png)
-        n = int(seg_lens[i] * 30)
-        vf = (f"scale=1188:2112,zoompan=z='1+0.0004*on':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
-              f"d={n}:s=1080x1920:fps=30,fade=t=in:st=0:d=0.35")
+        # background and text are separate layers so the text can pop in with animation
+        draw_frame(label, color, big, small, cta, palette, font_path, f"bg{i}.png", bg_only=True)
+        draw_frame(label, color, big, small, cta, palette, font_path, f"tx{i}.png", text_only=True)
+        L = seg_lens[i]
+        n = int(L * 30)
+        fcx = (
+            f"[0:v]scale=1188:2112,zoompan=z='1+0.0006*on':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+            f"d={n}:s=1080x1920:fps=30,format=yuv420p[bg];"
+            f"[1:v]format=rgba,fade=t=in:st=0.1:d=0.4:alpha=1[tx];"
+            f"[bg][tx]overlay=x=0:y='70*pow(1-min(t/0.5,1),2)':format=auto:shortest=1[o];"
+            f"[o][2:v]overlay=x='-1080+1080*({seg_starts[i]:.3f}+t)/{total:.3f}':y=40:shortest=1,"
+            f"fade=t=in:st=0:d=0.2"
+        )
         if i == n_seg - 1:
-            vf += f",fade=t=out:st={seg_lens[i] - 0.5:.2f}:d=0.5"
-        vf += ",format=yuv420p"
-        run(["ffmpeg", "-y", "-i", png, "-vf", vf, "-t", f"{seg_lens[i]:.2f}", "-an",
+            fcx += f",fade=t=out:st={L - 0.5:.2f}:d=0.5"
+        fcx += ",format=yuv420p[v]"
+        run(["ffmpeg", "-y",
+             "-i", f"bg{i}.png",
+             "-loop", "1", "-framerate", "30", "-t", f"{L:.2f}", "-i", f"tx{i}.png",
+             "-loop", "1", "-framerate", "30", "-t", f"{L:.2f}", "-i", "bar.png",
+             "-filter_complex", fcx, "-map", "[v]", "-t", f"{L:.2f}", "-an",
              "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", f"seg{i}.mp4"])
         segs.append(f"seg{i}.mp4")
     with open("list.txt", "w") as f:
@@ -390,9 +522,9 @@ def build_reel(frames, voice_items, out="reel.mp4"):
     run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "list.txt", "-c", "copy", "concat.mp4"])
 
     pad = make_pad(total + 0.5)
+    whoosh = make_whoosh()
     inputs = ["-i", "concat.mp4", "-i", pad]
     parts, labels = [], []
-    seg_starts = [sum(seg_lens[:i]) for i in range(n_seg)]
     n = 0
     for seg, lst in voices.items():
         t = seg_starts[seg] + 0.5
@@ -402,8 +534,15 @@ def build_reel(frames, voice_items, out="reel.mp4"):
             labels.append(f"[v{n}]")
             t += dur + GAP
             n += 1
+    # soft whoosh sound at every slide change
+    sfx = []
+    for i in range(n_seg):
+        inputs += ["-i", whoosh]
+        parts.append(f"[{n + 2 + i}:a]adelay={int(seg_starts[i] * 1000)}:all=1,volume=0.45[s{i}]")
+        sfx.append(f"[s{i}]")
     fc = ";".join(parts) + f";{''.join(labels)}amix=inputs={len(labels)}:normalize=0[voice];"
-    fc += "[1:a]volume=0.25[pad];[voice][pad]amix=inputs=2:duration=longest:normalize=0[a]"
+    fc += f"{''.join(sfx)}amix=inputs={len(sfx)}:normalize=0[sfx];"
+    fc += "[1:a]volume=0.15[pad];[voice][sfx][pad]amix=inputs=3:duration=longest:normalize=0[a]"
     run(["ffmpeg", "-y"] + inputs + ["-filter_complex", fc, "-map", "0:v", "-map", "[a]",
          "-t", f"{total:.2f}", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-ac", "2",
          "-movflags", "+faststart", out])
@@ -436,25 +575,45 @@ Return ONLY JSON with keys:
     return data, data["title"]
 
 
-def build_carousel(data):
+def build_carousel(data, kw):
     palette = random.choice(PALETTES)
     font_path = get_font_path()
-    size, kw = (1080, 1350), dict(center=0.47, handle_y=1270)
+    size, kw_draw = (1080, 1350), dict(center=0.47, handle_y=1270)
     items = data["items"][:5]
     colors = [ORANGE, TEAL, PURPLE, GREEN, GOLD]
     paths = []
     draw_frame("SWIPE >>", ORANGE, data["title"], "Save pannikonga, apram use pannalam", "",
-               palette, font_path, "slide0.jpg", size=size, **kw)
+               palette, font_path, "slide0.jpg", size=size, **kw_draw)
     paths.append("slide0.jpg")
     for i, it in enumerate(items, 1):
         p = f"slide{i}.jpg"
         draw_frame(f"PHRASE {i}/{len(items)}", colors[(i - 1) % len(colors)], it["phrase"], it["meaning"], "",
-                   palette, font_path, p, size=size, extra="Eg: " + it["example"], **kw)
+                   palette, font_path, p, size=size, extra="Eg: " + it["example"], **kw_draw)
         paths.append(p)
     p = f"slide{len(items) + 1}.jpg"
-    draw_frame("SAVE THIS", GREEN, "Daily English tips-ku follow pannunga",
-               "Friends-ku share pannunga", "", palette, font_path, p, size=size, **kw)
+    draw_frame("FULL GUIDE", GREEN, f'Comment "{kw}"',
+               "Full guide link DM-la varum", "", palette, font_path, p, size=size, **kw_draw)
     paths.append(p)
+    return paths
+
+
+def build_promo_carousel(d, eb):
+    palette = random.choice(PALETTES)
+    font_path = get_font_path()
+    size, kw = (1080, 1350), dict(center=0.47, handle_y=1270)
+    benefits = d["benefits"][:3]
+    paths = []
+
+    def slide(label, color, big, small=""):
+        p = f"slide{len(paths)}.jpg"
+        draw_frame(label, color, big, small, "", palette, font_path, p, size=size, **kw)
+        paths.append(p)
+
+    slide("READ THIS", GOLD, d["hook"], d["pain"])
+    slide("THE FIX", GREEN, d["tagline"])
+    for i, b in enumerate(benefits, 1):
+        slide(f"POINT {i}/{len(benefits)}", [ORANGE, TEAL, PURPLE][i - 1], b)
+    slide("FULL GUIDE", ORANGE, f'Comment "{eb["keyword"]}"', "Link ungalukku DM-la varum")
     return paths
 
 
@@ -544,15 +703,27 @@ def main():
     fmt = pick_format()
     print("Format:", fmt, "| dry run:", DRY_RUN)
 
-    if fmt == "reel":
+    promo = is_promo(history)
+    kw = current_keyword(history)
+    print("Post type:", "guide post (comment keyword)" if promo else "value (free tip)", "| keyword:", kw)
+
+    if promo:
+        data, eb, key = promo_content(history)
+        kw = eb["keyword"]
+        if fmt == "reel":
+            frames, voice_items = promo_reel_frames(data, eb)
+            media = build_reel(frames, voice_items)
+        else:
+            media = build_promo_carousel(data, eb)
+    elif fmt == "reel":
         kind, data, key = reel_content(history)
-        frames, voice_items = reel_frames(kind, data)
+        frames, voice_items = reel_frames(kind, data, kw)
         media = build_reel(frames, voice_items)
     else:
         data, key = carousel_content(history)
-        media = build_carousel(data)
+        media = build_carousel(data, kw)
     print("Item:", key)
-    caption = data["caption"].strip() + "\n\n" + " ".join(data["hashtags"])
+    caption = build_caption(data, promo, kw)
 
     if DRY_RUN:
         print("DRY RUN: files created, nothing published. Download them from the run's Artifacts.")
