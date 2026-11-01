@@ -74,6 +74,7 @@ jobs:
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
           POST_FORMAT: ${{ inputs.post_format || 'auto' }}
           POST_TYPE: ${{ inputs.post_type || 'auto' }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
           # Optional: set these under Settings > Secrets and variables > Actions > Variables
           EBOOK1_KEYWORD: ${{ vars.EBOOK1_KEYWORD }}
           EBOOK1_DESC: ${{ vars.EBOOK1_DESC }}
