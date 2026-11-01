@@ -1,0 +1,391 @@
+import os, io, json, time, random, asyncio, subprocess
+import requests
+from PIL import Image, ImageDraw, ImageFont
+
+GEMINI_KEY = os.environ["GEMINI_API_KEY"]
+IG_TOKEN = os.environ["IG_TOKEN"]
+IG_ID = os.environ.get("IG_USER_ID") or "me"
+CLOUD = os.environ.get("CLOUDINARY_CLOUD", "")
+PRESET = os.environ.get("CLOUDINARY_PRESET", "")
+TG_TOKEN = os.environ.get("TG_BOT_TOKEN", "")
+TG_CHAT = os.environ.get("TG_CHAT_ID", "")
+DRY_RUN = (os.environ.get("DRY_RUN") or "").lower() in ("1", "true", "yes")
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.1-flash-lite")
+VOICE = os.environ.get("TTS_VOICE", "en-IN-NeerjaNeural")
+HANDLE = "@pesalam.english"
+IG_BASE = "https://graph.instagram.com/v23.0"
+HISTORY_FILE = "used.json"
+W, H = 1080, 1920
+
+FONT_URL = "https://raw.githubusercontent.com/google/fonts/main/ofl/poppins/Poppins-Bold.ttf"
+FALLBACK_FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+
+AREAS = [
+    "daily conversation", "office and workplace", "job interview", "phone calls",
+    "shopping and travel", "friends and small talk", "polite requests and replies",
+    "restaurants and hotels", "college and studies", "asking for help and directions",
+]
+
+PALETTES = [
+    ((20, 24, 60), (70, 30, 110)),
+    ((12, 40, 70), (20, 100, 120)),
+    ((50, 20, 40), (140, 50, 70)),
+    ((18, 50, 40), (30, 110, 80)),
+]
+ORANGE, TEAL, PURPLE, RED, GREEN = (255, 140, 40), (30, 190, 190), (150, 110, 255), (235, 70, 70), (50, 190, 110)
+
+
+# ---------- helpers ----------
+def run(cmd):
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode != 0:
+        print(r.stderr[-1800:])
+        raise RuntimeError("command failed: " + cmd[0])
+    return r
+
+
+def media_duration(path):
+    r = run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", path])
+    return float(r.stdout.strip())
+
+
+def load_history():
+    try:
+        with open(HISTORY_FILE) as f:
+            return json.load(f)
+    except Exception:
+        return []
+
+
+def save_history(h):
+    with open(HISTORY_FILE, "w") as f:
+        json.dump(h[-400:], f, indent=1, ensure_ascii=False)
+
+
+def notify(text):
+    if not (TG_TOKEN and TG_CHAT):
+        return
+    try:
+        requests.post(f"https://api.telegram.org/bot{TG_TOKEN}/sendMessage",
+                      data={"chat_id": TG_CHAT, "text": text[:3500]}, timeout=30)
+    except Exception:
+        pass
+
+
+def get_font_path():
+    path = "Poppins-Bold.ttf"
+    if not os.path.exists(path):
+        try:
+            r = requests.get(FONT_URL, timeout=30)
+            r.raise_for_status()
+            open(path, "wb").write(r.content)
+        except Exception as e:
+            print("Font download failed, using fallback:", e)
+            return FALLBACK_FONT
+    return path
+
+
+# ---------- 1. content ----------
+def generate_content(kind, history):
+    area = random.choice(AREAS)
+    recent = "\n".join("- " + x for x in history[-100:])
+    if kind == "phrase":
+        fields = ('- "phrase": a natural English phrase or sentence people really use (max 8 words)\n'
+                  '- "meaning": its meaning in Tanglish (max 12 words)\n'
+                  '- "example": one natural example sentence using it (max 14 words)\n'
+                  '- "example_meaning": Tanglish meaning of the example (max 16 words)\n')
+    else:
+        fields = ('- "wrong": a REAL common mistake Tamil speakers make in English (max 8 words)\n'
+                  '- "right": the correct version (max 8 words)\n'
+                  '- "reason": why, in Tanglish (max 14 words)\n'
+                  '- "example": one natural example sentence using the correct form (max 14 words)\n'
+                  '- "example_meaning": Tanglish meaning of the example (max 16 words)\n')
+    prompt = f"""You run an Instagram Reels page "Pesalam English" that teaches spoken English to Tamil speakers (students, freshers, working people).
+Style: friendly Tanglish (Tamil written in English letters mixed with English), like a friend talking. Never childish, never rude.
+Topic area for this post: {area}.
+Do NOT repeat or closely resemble any of these earlier items:
+{recent}
+
+Rules: the English must be correct and natural. The Tanglish must be simple and easy to read.
+Return ONLY JSON with keys:
+{fields}- "caption": Instagram caption in Tanglish: a hook line, 2-3 short lines recapping the lesson, a line asking people to save and share it, and one easy question to comment. No hashtags in it.
+- "hashtags": array of 5 relevant hashtags starting with #"""
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent"
+    body = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {"responseMimeType": "application/json", "temperature": 1.0},
+    }
+    r = requests.post(url, params={"key": GEMINI_KEY}, json=body, timeout=180)
+    r.raise_for_status()
+    data = json.loads(r.json()["candidates"][0]["content"]["parts"][0]["text"])
+    if isinstance(data, list):
+        data = data[0]
+    need = ["phrase", "meaning"] if kind == "phrase" else ["wrong", "right", "reason"]
+    for k in need + ["example", "example_meaning", "caption", "hashtags"]:
+        if not data.get(k):
+            raise RuntimeError(f"Gemini response missing '{k}': {data}")
+    return data
+
+
+# ---------- 2. frames ----------
+def make_frames(kind, d):
+    if kind == "phrase":
+        return [
+            ("DAILY PHRASE", ORANGE, d["phrase"], "", ""),
+            ("TAMIL-LA", TEAL, d["meaning"], "", ""),
+            ("EXAMPLE", PURPLE, d["example"], d["example_meaning"], "Save pannunga & share pannunga!"),
+        ], [(0, d["phrase"]), (2, d["example"])]
+    return [
+        ("WRONG", RED, d["wrong"], "", ""),
+        ("RIGHT", GREEN, d["right"], d["reason"], ""),
+        ("EXAMPLE", PURPLE, d["example"], d["example_meaning"], "Save pannunga & share pannunga!"),
+    ], [(1, d["right"]), (2, d["example"])]
+
+
+def wrap(draw, text, font, max_w):
+    lines, cur = [], ""
+    for w in text.split():
+        t = (cur + " " + w).strip()
+        if draw.textlength(t, font=font) <= max_w:
+            cur = t
+        else:
+            if cur:
+                lines.append(cur)
+            cur = w
+    if cur:
+        lines.append(cur)
+    return lines
+
+
+def fit(draw, text, font_path, sizes, max_w, max_h, lh=1.25):
+    for s in sizes:
+        f = ImageFont.truetype(font_path, s)
+        lines = wrap(draw, text, f, max_w)
+        if len(lines) * int(s * lh) <= max_h:
+            break
+    return f, lines, int(s * lh)
+
+
+def draw_frame(label, color, big, small, cta, palette, font_path, out):
+    top, bot = palette
+    img = Image.new("RGB", (W, H))
+    d = ImageDraw.Draw(img)
+    for y in range(H):
+        t = y / H
+        d.line([(0, y), (W, y)], fill=tuple(int(top[i] * (1 - t) + bot[i] * t) for i in range(3)))
+    # soft decorative circles
+    ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    od = ImageDraw.Draw(ov)
+    od.ellipse([-250, -200, 450, 500], fill=color + (38,))
+    od.ellipse([650, 1250, 1350, 1950], fill=color + (30,))
+    img = Image.alpha_composite(img.convert("RGBA"), ov).convert("RGB")
+    d = ImageDraw.Draw(img)
+
+    max_w = W - 220
+    bf, blines, blh = fit(d, big, font_path, range(112, 50, -4), max_w, 640)
+    sf = sl = slh = None
+    slines = []
+    if small:
+        sf, slines, slh = fit(d, small, font_path, range(50, 28, -2), max_w, 260, 1.3)
+    cf = ImageFont.truetype(font_path, 40)
+    lf = ImageFont.truetype(font_path, 44)
+
+    pill_h, gap = 92, 60
+    block = pill_h + gap + len(blines) * blh
+    if slines:
+        block += 50 + len(slines) * slh
+    if cta:
+        block += 70 + 60
+    y = int(H * 0.45 - block / 2)
+
+    lw = d.textlength(label, font=lf)
+    x0 = (W - lw) / 2 - 44
+    d.rounded_rectangle([x0, y, x0 + lw + 88, y + pill_h], radius=46, fill=color)
+    d.text((W / 2, y + pill_h / 2), label, font=lf, fill="white", anchor="mm")
+    y += pill_h + gap
+
+    for line in blines:
+        d.text((W / 2 + 3, y + 3), line, font=bf, fill=(0, 0, 0), anchor="mt")
+        d.text((W / 2, y), line, font=bf, fill="white", anchor="mt")
+        y += blh
+    if slines:
+        y += 50
+        for line in slines:
+            d.text((W / 2, y), line, font=sf, fill=(255, 226, 160), anchor="mt")
+            y += slh
+    if cta:
+        y += 70
+        d.text((W / 2, y), cta, font=cf, fill=color, anchor="mt")
+
+    hf = ImageFont.truetype(font_path, 38)
+    d.text((W / 2, 1400), HANDLE, font=hf, fill=(225, 220, 240), anchor="mm")
+    img.save(out)
+
+
+# ---------- 3. voice + music ----------
+def tts(text, out):
+    try:
+        import edge_tts
+
+        async def go():
+            await edge_tts.Communicate(text, VOICE, rate="-5%").save(out)
+
+        asyncio.run(go())
+        if os.path.getsize(out) < 2000:
+            raise RuntimeError("empty audio")
+    except Exception as e:
+        print("edge-tts failed, using gTTS fallback:", e)
+        from gtts import gTTS
+        gTTS(text, lang="en", tld="co.in").save(out)
+    return out
+
+
+def make_pad(dur, out="pad.wav"):
+    chords = [[130.81, 164.81, 196.00, 246.94], [110.00, 130.81, 164.81, 196.00],
+              [174.61, 220.00, 261.63, 329.63], [146.83, 185.00, 220.00, 277.18]]
+    notes = random.choice(chords)
+    freqs = notes + [n + 1.5 for n in notes]
+    cmd = ["ffmpeg", "-y"]
+    for f in freqs:
+        cmd += ["-f", "lavfi", "-i", f"sine=frequency={f}:duration={dur:.2f}:sample_rate=44100"]
+    ins = "".join(f"[{i}:a]" for i in range(len(freqs)))
+    fc = (f"{ins}amix=inputs={len(freqs)}:normalize=0,volume=1.2,tremolo=f=0.3:d=0.35,lowpass=f=1200,"
+          f"aecho=0.8:0.8:60|120:0.3|0.2,afade=t=in:st=0:d=1.2,afade=t=out:st={max(dur - 1.5, 0):.2f}:d=1.5,"
+          "aformat=channel_layouts=stereo[a]")
+    run(cmd + ["-filter_complex", fc, "-map", "[a]", "-t", f"{dur:.2f}", out])
+    return out
+
+
+# ---------- 4. video ----------
+def build_video(frames, voice_items, out="reel.mp4"):
+    palette = random.choice(PALETTES)
+    font_path = get_font_path()
+    voices = {}
+    for i, (seg, text) in enumerate(voice_items):
+        p = tts(text, f"v{i}.mp3")
+        voices[seg] = (p, media_duration(p))
+
+    seg_lens = []
+    for i in range(3):
+        base = 4.3 if i == 2 else 3.2
+        seg_lens.append(max(base, voices[i][1] + 1.6) if i in voices else base)
+    total = sum(seg_lens)
+
+    segs = []
+    for i, (label, color, big, small, cta) in enumerate(frames):
+        png = f"frame{i}.png"
+        draw_frame(label, color, big, small, cta, palette, font_path, png)
+        frames_n = int(seg_lens[i] * 30)
+        vf = (f"scale=1188:2112,zoompan=z='1+0.0004*on':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+              f"d={frames_n}:s=1080x1920:fps=30,fade=t=in:st=0:d=0.35,format=yuv420p")
+        run(["ffmpeg", "-y", "-i", png, "-vf", vf, "-t", f"{seg_lens[i]:.2f}", "-an",
+             "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", f"seg{i}.mp4"])
+        segs.append(f"seg{i}.mp4")
+    with open("list.txt", "w") as f:
+        for s in segs:
+            f.write(f"file '{s}'\n")
+    run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "list.txt", "-c", "copy", "concat.mp4"])
+
+    pad = make_pad(total + 0.5)
+    inputs = ["-i", "concat.mp4", "-i", pad]
+    parts, labels, starts = [], [], 0.0
+    starts_by_seg = [sum(seg_lens[:i]) for i in range(3)]
+    for n, (seg, (p, dur)) in enumerate(voices.items()):
+        inputs += ["-i", p]
+        ms = int((starts_by_seg[seg] + 0.5) * 1000)
+        parts.append(f"[{n + 2}:a]adelay={ms}:all=1[v{n}]")
+        labels.append(f"[v{n}]")
+    fc = ";".join(parts)
+    fc += f";{''.join(labels)}amix=inputs={len(labels)}:normalize=0[voice];"
+    fc += "[1:a]volume=0.25[pad];[voice][pad]amix=inputs=2:duration=longest:normalize=0[a]"
+    run(["ffmpeg", "-y"] + inputs + ["-filter_complex", fc, "-map", "0:v", "-map", "[a]",
+         "-t", f"{total:.2f}", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-ac", "2",
+         "-movflags", "+faststart", out])
+    print(f"Reel: {total:.1f}s, {os.path.getsize(out) // 1024} KB")
+    return out
+
+
+# ---------- 5. hosting + Instagram ----------
+def host_video(path):
+    if CLOUD and PRESET:
+        with open(path, "rb") as f:
+            r = requests.post(f"https://api.cloudinary.com/v1_1/{CLOUD}/video/upload",
+                              data={"upload_preset": PRESET}, files={"file": f}, timeout=300)
+        print("Cloudinary:", r.status_code, r.text[:300])
+        r.raise_for_status()
+        return r.json()["secure_url"]
+    print("Cloudinary not configured, trying catbox.moe")
+    with open(path, "rb") as f:
+        r = requests.post("https://catbox.moe/user/api.php", data={"reqtype": "fileupload"},
+                          files={"fileToUpload": f}, timeout=300)
+    print("Catbox:", r.status_code, r.text[:200])
+    r.raise_for_status()
+    return r.text.strip()
+
+
+def ig_publish(video_url, caption):
+    h = {"Authorization": f"Bearer {IG_TOKEN}"}
+    r = requests.post(f"{IG_BASE}/{IG_ID}/media", headers=h,
+                      data={"media_type": "REELS", "video_url": video_url, "caption": caption,
+                            "share_to_feed": "true", "access_token": IG_TOKEN}, timeout=90)
+    print("IG container:", r.status_code, r.text[:300])
+    r.raise_for_status()
+    cid = r.json()["id"]
+    for _ in range(36):
+        time.sleep(10)
+        s = requests.get(f"{IG_BASE}/{cid}", headers=h,
+                         params={"fields": "status_code,status", "access_token": IG_TOKEN}, timeout=60).json()
+        print("IG status:", s)
+        code = s.get("status_code")
+        if code == "FINISHED":
+            break
+        if code in ("ERROR", "EXPIRED"):
+            raise RuntimeError(f"Instagram processing failed: {s}")
+    else:
+        raise RuntimeError("Instagram processing timed out")
+    p = requests.post(f"{IG_BASE}/{IG_ID}/media_publish", headers=h,
+                      data={"creation_id": cid, "access_token": IG_TOKEN}, timeout=90)
+    print("IG publish:", p.status_code, p.text[:300])
+    p.raise_for_status()
+    return p.json().get("id")
+
+
+def send_preview(video, text):
+    if not (TG_TOKEN and TG_CHAT):
+        print("No Telegram configured, skipping preview")
+        return
+    with open(video, "rb") as f:
+        requests.post(f"https://api.telegram.org/bot{TG_TOKEN}/sendVideo",
+                      data={"chat_id": TG_CHAT, "caption": text[:900]}, files={"video": f}, timeout=300)
+
+
+def main():
+    history = load_history()
+    kind = random.choice(["phrase", "mistake"])
+    data = generate_content(kind, history)
+    key = data["phrase"] if kind == "phrase" else data["right"]
+    print("Kind:", kind, "|", key)
+
+    frames, voice_items = make_frames(kind, data)
+    video = build_video(frames, voice_items)
+    caption = data["caption"].strip() + "\n\n" + " ".join(data["hashtags"])
+
+    if DRY_RUN:
+        send_preview(video, "DRY RUN (not posted)\n\n" + caption)
+        print("Dry run finished, nothing published")
+        return
+
+    url = host_video(video)
+    media_id = ig_publish(url, caption)
+    history.append(key)
+    save_history(history)
+    notify(f"Posted to Instagram: {key} (media id {media_id})")
+    print("Posted successfully")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as e:
+        notify(f"Instagram auto-post FAILED: {str(e)[:300]}")
+        raise
