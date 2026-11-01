@@ -87,16 +87,39 @@ def get_font_path():
     return path
 
 
+GEMINI_FALLBACK_MODELS = ["gemini-2.5-flash", "gemini-2.5-flash-lite"]
+
+
 def gemini_json(prompt):
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent"
+    """Calls Gemini. On temporary errors (503 overloaded, 429, 5xx) it retries with waiting,
+    then tries backup models, so one busy moment on Google's side does not kill the run."""
     body = {
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {"responseMimeType": "application/json", "temperature": 1.0},
     }
-    r = requests.post(url, params={"key": GEMINI_KEY}, json=body, timeout=180)
-    r.raise_for_status()
-    data = json.loads(r.json()["candidates"][0]["content"]["parts"][0]["text"])
-    return data[0] if isinstance(data, list) else data
+    models = [GEMINI_MODEL] + [m for m in GEMINI_FALLBACK_MODELS if m != GEMINI_MODEL]
+    last_err = None
+    for model in models:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        for attempt in range(1, 5):
+            try:
+                r = requests.post(url, params={"key": GEMINI_KEY}, json=body, timeout=180)
+                if r.status_code in (429, 500, 502, 503, 504):
+                    raise RuntimeError(f"HTTP {r.status_code} (temporary)")
+                if r.status_code == 404:
+                    print(f"Gemini model {model} not found, trying next model")
+                    last_err = RuntimeError(f"model {model} not found")
+                    break
+                r.raise_for_status()
+                data = json.loads(r.json()["candidates"][0]["content"]["parts"][0]["text"])
+                print(f"Gemini ok with model {model}")
+                return data[0] if isinstance(data, list) else data
+            except (RuntimeError, requests.exceptions.RequestException, KeyError, IndexError, ValueError) as e:
+                last_err = e
+                wait = 8 * attempt
+                print(f"Gemini {model} attempt {attempt} failed: {e} | waiting {wait}s")
+                time.sleep(wait)
+    raise RuntimeError(f"Gemini failed on all models: {last_err}")
 
 
 INTRO = """You run an Instagram page "Pesalam English" that teaches spoken English to Tamil speakers (students, freshers, working people).
