@@ -11,7 +11,7 @@ TG_TOKEN = os.environ.get("TG_BOT_TOKEN", "")      # optional
 TG_CHAT = os.environ.get("TG_CHAT_ID", "")          # optional
 DRY_RUN = (os.environ.get("DRY_RUN") or "").lower() in ("1", "true", "yes")
 POST_FORMAT = (os.environ.get("POST_FORMAT") or "auto").lower()
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.1-flash-lite")
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL") or "gemini-3.1-flash-lite"
 VOICE_EN = os.environ.get("TTS_VOICE_EN", "en-IN-NeerjaExpressiveNeural")   # English parts (female)
 VOICE_TA = os.environ.get("TTS_VOICE_TA", "ta-IN-ValluvarNeural")           # Tamil parts (male, for contrast)
 VOICE_FALLBACKS = {"en": ["en-IN-NeerjaNeural", "en-US-AvaMultilingualNeural"],
@@ -107,38 +107,76 @@ def get_font_path():
     return path
 
 
-GEMINI_FALLBACK_MODELS = ["gemini-2.5-flash", "gemini-2.5-flash-lite"]
+def discover_models():
+    """Asks Google which text models THIS api key can use right now (names change over time,
+    so we never hard-code backup names). Returns text 'flash' models, stable ones first, newest first."""
+    import re
+    try:
+        r = requests.get("https://generativelanguage.googleapis.com/v1beta/models",
+                         params={"key": GEMINI_KEY, "pageSize": 200}, timeout=60)
+        r.raise_for_status()
+    except Exception as e:
+        print("Could not list Gemini models:", e)
+        return []
+    skip = ("tts", "image", "live", "audio", "embedding", "robotics", "computer", "vision", "aqa", "veo", "imagen")
+    found = []
+    for m in r.json().get("models", []):
+        if "generateContent" not in m.get("supportedGenerationMethods", []):
+            continue
+        name = m["name"].split("/")[-1]
+        low = name.lower()
+        if "flash" not in low or any(s in low for s in skip):
+            continue
+        ver = re.search(r"gemini-(\d+(?:\.\d+)?)", low)
+        found.append((("preview" in low or "exp" in low), -(float(ver.group(1)) if ver else 0), "lite" in low, name))
+    found.sort()
+    names = [f[-1] for f in found]
+    print("Gemini models available to this key:", names[:8])
+    return names
 
 
 def gemini_json(prompt):
-    """Calls Gemini. On temporary errors (503 overloaded, 429, 5xx) it retries with waiting,
-    then tries backup models, so one busy moment on Google's side does not kill the run."""
+    """Calls Gemini. Temporary errors (503 overloaded, 429, 5xx) are retried with waiting.
+    If the main model keeps failing or does not exist, it asks Google for the list of models that
+    work for this key and tries those instead, so one busy/removed model cannot kill the run."""
     body = {
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {"responseMimeType": "application/json", "temperature": 1.0},
     }
-    models = [GEMINI_MODEL] + [m for m in GEMINI_FALLBACK_MODELS if m != GEMINI_MODEL]
     last_err = None
-    for model in models:
+
+    def try_model(model, attempts):
+        nonlocal last_err
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-        for attempt in range(1, 5):
+        for attempt in range(1, attempts + 1):
             try:
                 r = requests.post(url, params={"key": GEMINI_KEY}, json=body, timeout=180)
+                if r.status_code == 404:
+                    last_err = RuntimeError(f"model {model} not found")
+                    print(f"Gemini model {model} not found")
+                    return None
                 if r.status_code in (429, 500, 502, 503, 504):
                     raise RuntimeError(f"HTTP {r.status_code} (temporary)")
-                if r.status_code == 404:
-                    print(f"Gemini model {model} not found, trying next model")
-                    last_err = RuntimeError(f"model {model} not found")
-                    break
                 r.raise_for_status()
                 data = json.loads(r.json()["candidates"][0]["content"]["parts"][0]["text"])
                 print(f"Gemini ok with model {model}")
                 return data[0] if isinstance(data, list) else data
             except (RuntimeError, requests.exceptions.RequestException, KeyError, IndexError, ValueError) as e:
                 last_err = e
-                wait = 8 * attempt
-                print(f"Gemini {model} attempt {attempt} failed: {e} | waiting {wait}s")
+                wait = 6 * attempt
+                print(f"Gemini {model} attempt {attempt}/{attempts} failed: {e} | waiting {wait}s")
                 time.sleep(wait)
+        return None
+
+    result = try_model(GEMINI_MODEL, 3)
+    if result is not None:
+        return result
+    for model in discover_models():
+        if model == GEMINI_MODEL:
+            continue
+        result = try_model(model, 2)
+        if result is not None:
+            return result
     raise RuntimeError(f"Gemini failed on all models: {last_err}")
 
 
