@@ -216,12 +216,13 @@ Do NOT repeat or closely resemble these earlier items:
 {recent}
 
 Return ONLY JSON with keys:
+- "hook": a scroll-stopping opening line in Tanglish that makes people curious to keep watching (max 9 words, e.g. "Interview-la idha sollunga, impress aagiduvanga!" or "Indha mistake neenga pannureengala?")
 {fields}- "example": one natural example sentence using it (max 14 words)
 - "example_meaning": Tanglish meaning of the example (max 16 words)
 - "caption": Tanglish caption: a hook line, 2-3 short lines recapping the lesson, a line asking people to save and share, and one easy question to comment. No hashtags in it.
 - "hashtags": array of 5 relevant hashtags starting with #"""
     data = gemini_json(prompt)
-    for k in need + ["example", "example_meaning", "caption", "hashtags"]:
+    for k in need + ["hook", "example", "example_meaning", "caption", "hashtags"]:
         if not data.get(k):
             raise RuntimeError(f"Gemini response missing '{k}': {data}")
     key = data["phrase"] if kind == "phrase" else data["right"]
@@ -229,14 +230,27 @@ Return ONLY JSON with keys:
 
 
 def reel_frames(kind, d):
-    cta = "Save pannunga & share pannunga!"
+    """Structure: HOOK -> lesson -> EXAMPLE -> FOLLOW (outro).
+    Returns (frames, voice_items) where voice_items = [(frame_index, text_to_speak)]."""
+    hook = (d["hook"], GOLD)
+    outro = ("FOLLOW", GOLD, "Daily English tips-ku follow pannunga!",
+             "Save pannunga & friends-ku share pannunga", "")
+    hook_frame = ("ENGLISH TIP", hook[1], hook[0], "Full-a paarunga", "")
     if kind == "phrase":
-        return [("DAILY PHRASE", ORANGE, d["phrase"], "", ""),
-                ("TAMIL-LA", TEAL, d["meaning"], "", ""),
-                ("EXAMPLE", PURPLE, d["example"], d["example_meaning"], cta)], [(0, d["phrase"]), (2, d["example"])]
-    return [("WRONG", RED, d["wrong"], "", ""),
-            ("RIGHT", GREEN, d["right"], d["reason"], ""),
-            ("EXAMPLE", PURPLE, d["example"], d["example_meaning"], cta)], [(1, d["right"]), (2, d["example"])]
+        frames = [hook_frame,
+                  ("DAILY PHRASE", ORANGE, d["phrase"], "", ""),
+                  ("TAMIL-LA", TEAL, d["meaning"], "", ""),
+                  ("EXAMPLE", PURPLE, d["example"], d["example_meaning"], ""),
+                  outro]
+        voice = [(1, d["phrase"]), (3, d["example"])]
+    else:
+        frames = [hook_frame,
+                  ("WRONG", RED, d["wrong"], "", ""),
+                  ("RIGHT", GREEN, d["right"], d["reason"], ""),
+                  ("EXAMPLE", PURPLE, d["example"], d["example_meaning"], ""),
+                  outro]
+        voice = [(2, d["right"]), (3, d["example"])]
+    return frames, voice
 
 
 def tts(text, out):
@@ -272,17 +286,28 @@ def make_pad(dur, out="pad.wav"):
     return out
 
 
+def base_len(label):
+    if label == "ENGLISH TIP":
+        return 3.0      # hook
+    if label == "FOLLOW":
+        return 3.8      # outro
+    if label == "EXAMPLE":
+        return 4.5
+    return 3.4
+
+
 def build_reel(frames, voice_items, out="reel.mp4"):
     palette = random.choice(PALETTES)
     font_path = get_font_path()
+    n_seg = len(frames)
     voices = {}
     for i, (seg, text) in enumerate(voice_items):
         p = tts(text, f"v{i}.mp3")
         voices[seg] = (p, media_duration(p))
 
     seg_lens = []
-    for i in range(3):
-        base = 4.3 if i == 2 else 3.2
+    for i, fr in enumerate(frames):
+        base = base_len(fr[0])
         seg_lens.append(max(base, voices[i][1] + 1.6) if i in voices else base)
     total = sum(seg_lens)
 
@@ -292,7 +317,10 @@ def build_reel(frames, voice_items, out="reel.mp4"):
         draw_frame(label, color, big, small, cta, palette, font_path, png)
         n = int(seg_lens[i] * 30)
         vf = (f"scale=1188:2112,zoompan=z='1+0.0004*on':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
-              f"d={n}:s=1080x1920:fps=30,fade=t=in:st=0:d=0.35,format=yuv420p")
+              f"d={n}:s=1080x1920:fps=30,fade=t=in:st=0:d=0.35")
+        if i == n_seg - 1:
+            vf += f",fade=t=out:st={seg_lens[i] - 0.5:.2f}:d=0.5"
+        vf += ",format=yuv420p"
         run(["ffmpeg", "-y", "-i", png, "-vf", vf, "-t", f"{seg_lens[i]:.2f}", "-an",
              "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", f"seg{i}.mp4"])
         segs.append(f"seg{i}.mp4")
@@ -304,7 +332,7 @@ def build_reel(frames, voice_items, out="reel.mp4"):
     pad = make_pad(total + 0.5)
     inputs = ["-i", "concat.mp4", "-i", pad]
     parts, labels = [], []
-    seg_starts = [sum(seg_lens[:i]) for i in range(3)]
+    seg_starts = [sum(seg_lens[:i]) for i in range(n_seg)]
     for n, (seg, (p, dur)) in enumerate(voices.items()):
         inputs += ["-i", p]
         ms = int((seg_starts[seg] + 0.5) * 1000)
