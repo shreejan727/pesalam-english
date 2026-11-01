@@ -12,7 +12,10 @@ TG_CHAT = os.environ.get("TG_CHAT_ID", "")          # optional
 DRY_RUN = (os.environ.get("DRY_RUN") or "").lower() in ("1", "true", "yes")
 POST_FORMAT = (os.environ.get("POST_FORMAT") or "auto").lower()
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.1-flash-lite")
-VOICE = os.environ.get("TTS_VOICE", "en-IN-NeerjaNeural")
+VOICE_EN = os.environ.get("TTS_VOICE_EN", "en-IN-NeerjaExpressiveNeural")   # English parts (female)
+VOICE_TA = os.environ.get("TTS_VOICE_TA", "ta-IN-ValluvarNeural")           # Tamil parts (male, for contrast)
+VOICE_FALLBACKS = {"en": ["en-IN-NeerjaNeural", "en-US-AvaMultilingualNeural"],
+                   "ta": ["ta-IN-PallaviNeural"]}
 HANDLE = "@pesalam.english"
 IG_BASE = "https://graph.instagram.com/v23.0"
 HISTORY_FILE = "used.json"
@@ -203,13 +206,15 @@ def reel_content(history):
     recent = "\n".join("- " + x for x in history[-100:])
     if kind == "phrase":
         fields = ('- "phrase": a natural English phrase or sentence people really use (max 8 words)\n'
-                  '- "meaning": its meaning in Tanglish (max 12 words)\n')
-        need = ["phrase", "meaning"]
+                  '- "meaning": its meaning in Tanglish (max 12 words)\n'
+                  '- "meaning_ta": the same meaning written in TAMIL SCRIPT, spoken-style Tamil (max 14 words), for a Tamil voice to read\n')
+        need = ["phrase", "meaning", "meaning_ta"]
     else:
         fields = ('- "wrong": a REAL common mistake Tamil speakers make in English (max 8 words)\n'
                   '- "right": the correct version (max 8 words)\n'
-                  '- "reason": why, in Tanglish (max 14 words)\n')
-        need = ["wrong", "right", "reason"]
+                  '- "reason": why, in Tanglish (max 14 words)\n'
+                  '- "reason_ta": the same reason written in TAMIL SCRIPT, spoken-style Tamil (max 16 words), for a Tamil voice to read\n')
+        need = ["wrong", "right", "reason", "reason_ta"]
     prompt = f"""{INTRO}
 Make ONE Instagram Reel lesson. Topic area: {area}.
 Do NOT repeat or closely resemble these earlier items:
@@ -218,15 +223,20 @@ Do NOT repeat or closely resemble these earlier items:
 Return ONLY JSON with keys:
 - "hook": a scroll-stopping opening line in Tanglish that makes people curious to keep watching (max 9 words, e.g. "Interview-la idha sollunga, impress aagiduvanga!" or "Indha mistake neenga pannureengala?")
 {fields}- "example": one natural example sentence using it (max 14 words)
+- "hook_ta": the same hook written in TAMIL SCRIPT, spoken-style Tamil (max 12 words), for a Tamil voice to read
 - "example_meaning": Tanglish meaning of the example (max 16 words)
+- "example_meaning_ta": the same meaning written in TAMIL SCRIPT, spoken-style Tamil (max 18 words), for a Tamil voice to read
 - "caption": Tanglish caption: a hook line, 2-3 short lines recapping the lesson, a line asking people to save and share, and one easy question to comment. No hashtags in it.
 - "hashtags": array of 5 relevant hashtags starting with #"""
     data = gemini_json(prompt)
-    for k in need + ["hook", "example", "example_meaning", "caption", "hashtags"]:
+    for k in need + ["hook", "hook_ta", "example", "example_meaning", "example_meaning_ta", "caption", "hashtags"]:
         if not data.get(k):
             raise RuntimeError(f"Gemini response missing '{k}': {data}")
     key = data["phrase"] if kind == "phrase" else data["right"]
     return kind, data, key
+
+
+OUTRO_TA = "தினமும் இது மாதிரி இங்கிலீஷ் டிப்ஸ் வேணும்னா, ஃபாலோ பண்ணுங்க! சேவ் பண்ணி, ஃபிரண்ட்ஸ்க்கு ஷேர் பண்ணுங்க!"
 
 
 def reel_frames(kind, d):
@@ -242,30 +252,52 @@ def reel_frames(kind, d):
                   ("TAMIL-LA", TEAL, d["meaning"], "", ""),
                   ("EXAMPLE", PURPLE, d["example"], d["example_meaning"], ""),
                   outro]
-        voice = [(1, d["phrase"]), (3, d["example"])]
+        voice = [(0, d["hook_ta"], "ta"),
+                 (1, d["phrase"], "en"),
+                 (2, d["meaning_ta"], "ta"),
+                 (3, d["example"], "en"), (3, d["example_meaning_ta"], "ta"),
+                 (4, OUTRO_TA, "ta")]
     else:
         frames = [hook_frame,
                   ("WRONG", RED, d["wrong"], "", ""),
                   ("RIGHT", GREEN, d["right"], d["reason"], ""),
                   ("EXAMPLE", PURPLE, d["example"], d["example_meaning"], ""),
                   outro]
-        voice = [(2, d["right"]), (3, d["example"])]
+        voice = [(0, d["hook_ta"], "ta"),
+                 (1, d["wrong"], "en"), (1, "இது தப்பு!", "ta"),
+                 (2, "சரியா இப்படி சொல்லணும்", "ta"), (2, d["right"], "en"), (2, d["reason_ta"], "ta"),
+                 (3, d["example"], "en"), (3, d["example_meaning_ta"], "ta"),
+                 (4, OUTRO_TA, "ta")]
     return frames, voice
 
 
-def tts(text, out):
+def tts(text, out, lang="en"):
+    """lang = 'en' (English voice) or 'ta' (Tamil voice, text must be in Tamil script)."""
+    main_voice = VOICE_EN if lang == "en" else VOICE_TA
+    rate = "-8%" if lang == "en" else "+0%"
+    voices = [main_voice] + VOICE_FALLBACKS.get(lang, [])
     try:
         import edge_tts
-
-        async def go():
-            await edge_tts.Communicate(text, VOICE, rate="-5%").save(out)
-
-        asyncio.run(go())
-        if os.path.getsize(out) < 2000:
-            raise RuntimeError("empty audio")
-    except Exception as e:
-        print("edge-tts failed, using gTTS fallback:", e)
-        from gtts import gTTS
+        for v in voices:
+            for attempt in range(2):
+                try:
+                    async def go():
+                        await edge_tts.Communicate(text, v, rate=rate).save(out)
+                    asyncio.run(go())
+                    if os.path.getsize(out) < 2000:
+                        raise RuntimeError("empty audio")
+                    print(f"TTS ok [{lang}] voice={v}")
+                    return out
+                except Exception as e:
+                    print(f"edge-tts failed voice={v} try={attempt + 1}: {e}")
+                    time.sleep(2)
+    except ImportError as e:
+        print("edge-tts not installed:", e)
+    print(f"All edge-tts voices failed for [{lang}], using robotic gTTS fallback")
+    from gtts import gTTS
+    if lang == "ta":
+        gTTS(text, lang="ta").save(out)
+    else:
         gTTS(text, lang="en", tld="co.in").save(out)
     return out
 
@@ -300,15 +332,20 @@ def build_reel(frames, voice_items, out="reel.mp4"):
     palette = random.choice(PALETTES)
     font_path = get_font_path()
     n_seg = len(frames)
-    voices = {}
-    for i, (seg, text) in enumerate(voice_items):
-        p = tts(text, f"v{i}.mp3")
-        voices[seg] = (p, media_duration(p))
+    GAP = 0.35   # pause between two voices in the same slide
+    voices = {}  # slide index -> list of (audio path, duration)
+    for i, (seg, text, lang) in enumerate(voice_items):
+        p = tts(text, f"v{i}.mp3", lang)
+        voices.setdefault(seg, []).append((p, media_duration(p)))
 
     seg_lens = []
     for i, fr in enumerate(frames):
         base = base_len(fr[0])
-        seg_lens.append(max(base, voices[i][1] + 1.6) if i in voices else base)
+        if i in voices:
+            need = 0.5 + sum(dur for _, dur in voices[i]) + GAP * (len(voices[i]) - 1) + 1.0
+            seg_lens.append(max(base, need))
+        else:
+            seg_lens.append(base)
     total = sum(seg_lens)
 
     segs = []
@@ -333,11 +370,15 @@ def build_reel(frames, voice_items, out="reel.mp4"):
     inputs = ["-i", "concat.mp4", "-i", pad]
     parts, labels = [], []
     seg_starts = [sum(seg_lens[:i]) for i in range(n_seg)]
-    for n, (seg, (p, dur)) in enumerate(voices.items()):
-        inputs += ["-i", p]
-        ms = int((seg_starts[seg] + 0.5) * 1000)
-        parts.append(f"[{n + 2}:a]adelay={ms}:all=1[v{n}]")
-        labels.append(f"[v{n}]")
+    n = 0
+    for seg, lst in voices.items():
+        t = seg_starts[seg] + 0.5
+        for p, dur in lst:
+            inputs += ["-i", p]
+            parts.append(f"[{n + 2}:a]adelay={int(t * 1000)}:all=1[v{n}]")
+            labels.append(f"[v{n}]")
+            t += dur + GAP
+            n += 1
     fc = ";".join(parts) + f";{''.join(labels)}amix=inputs={len(labels)}:normalize=0[voice];"
     fc += "[1:a]volume=0.25[pad];[voice][pad]amix=inputs=2:duration=longest:normalize=0[a]"
     run(["ffmpeg", "-y"] + inputs + ["-filter_complex", fc, "-map", "0:v", "-map", "[a]",
