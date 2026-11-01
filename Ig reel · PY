@@ -1,4 +1,4 @@
-import os, io, json, time, random, asyncio, subprocess
+import os, json, time, random, asyncio, subprocess
 import requests
 from PIL import Image, ImageDraw, ImageFont
 
@@ -7,15 +7,15 @@ IG_TOKEN = os.environ["IG_TOKEN"]
 IG_ID = os.environ.get("IG_USER_ID") or "me"
 CLOUD = os.environ.get("CLOUDINARY_CLOUD", "")
 PRESET = os.environ.get("CLOUDINARY_PRESET", "")
-TG_TOKEN = os.environ.get("TG_BOT_TOKEN", "")
-TG_CHAT = os.environ.get("TG_CHAT_ID", "")
+TG_TOKEN = os.environ.get("TG_BOT_TOKEN", "")      # optional
+TG_CHAT = os.environ.get("TG_CHAT_ID", "")          # optional
 DRY_RUN = (os.environ.get("DRY_RUN") or "").lower() in ("1", "true", "yes")
+POST_FORMAT = (os.environ.get("POST_FORMAT") or "auto").lower()
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.1-flash-lite")
 VOICE = os.environ.get("TTS_VOICE", "en-IN-NeerjaNeural")
 HANDLE = "@pesalam.english"
 IG_BASE = "https://graph.instagram.com/v23.0"
 HISTORY_FILE = "used.json"
-W, H = 1080, 1920
 
 FONT_URL = "https://raw.githubusercontent.com/google/fonts/main/ofl/poppins/Poppins-Bold.ttf"
 FALLBACK_FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
@@ -25,17 +25,16 @@ AREAS = [
     "shopping and travel", "friends and small talk", "polite requests and replies",
     "restaurants and hotels", "college and studies", "asking for help and directions",
 ]
-
 PALETTES = [
     ((20, 24, 60), (70, 30, 110)),
     ((12, 40, 70), (20, 100, 120)),
     ((50, 20, 40), (140, 50, 70)),
     ((18, 50, 40), (30, 110, 80)),
 ]
-ORANGE, TEAL, PURPLE, RED, GREEN = (255, 140, 40), (30, 190, 190), (150, 110, 255), (235, 70, 70), (50, 190, 110)
+ORANGE, TEAL, PURPLE, RED, GREEN, GOLD = (255, 140, 40), (30, 190, 190), (150, 110, 255), (235, 70, 70), (50, 190, 110), (240, 180, 40)
 
 
-# ---------- helpers ----------
+# ================= helpers =================
 def run(cmd):
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0:
@@ -85,31 +84,7 @@ def get_font_path():
     return path
 
 
-# ---------- 1. content ----------
-def generate_content(kind, history):
-    area = random.choice(AREAS)
-    recent = "\n".join("- " + x for x in history[-100:])
-    if kind == "phrase":
-        fields = ('- "phrase": a natural English phrase or sentence people really use (max 8 words)\n'
-                  '- "meaning": its meaning in Tanglish (max 12 words)\n'
-                  '- "example": one natural example sentence using it (max 14 words)\n'
-                  '- "example_meaning": Tanglish meaning of the example (max 16 words)\n')
-    else:
-        fields = ('- "wrong": a REAL common mistake Tamil speakers make in English (max 8 words)\n'
-                  '- "right": the correct version (max 8 words)\n'
-                  '- "reason": why, in Tanglish (max 14 words)\n'
-                  '- "example": one natural example sentence using the correct form (max 14 words)\n'
-                  '- "example_meaning": Tanglish meaning of the example (max 16 words)\n')
-    prompt = f"""You run an Instagram Reels page "Pesalam English" that teaches spoken English to Tamil speakers (students, freshers, working people).
-Style: friendly Tanglish (Tamil written in English letters mixed with English), like a friend talking. Never childish, never rude.
-Topic area for this post: {area}.
-Do NOT repeat or closely resemble any of these earlier items:
-{recent}
-
-Rules: the English must be correct and natural. The Tanglish must be simple and easy to read.
-Return ONLY JSON with keys:
-{fields}- "caption": Instagram caption in Tanglish: a hook line, 2-3 short lines recapping the lesson, a line asking people to save and share it, and one easy question to comment. No hashtags in it.
-- "hashtags": array of 5 relevant hashtags starting with #"""
+def gemini_json(prompt):
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent"
     body = {
         "contents": [{"parts": [{"text": prompt}]}],
@@ -118,30 +93,15 @@ Return ONLY JSON with keys:
     r = requests.post(url, params={"key": GEMINI_KEY}, json=body, timeout=180)
     r.raise_for_status()
     data = json.loads(r.json()["candidates"][0]["content"]["parts"][0]["text"])
-    if isinstance(data, list):
-        data = data[0]
-    need = ["phrase", "meaning"] if kind == "phrase" else ["wrong", "right", "reason"]
-    for k in need + ["example", "example_meaning", "caption", "hashtags"]:
-        if not data.get(k):
-            raise RuntimeError(f"Gemini response missing '{k}': {data}")
-    return data
+    return data[0] if isinstance(data, list) else data
 
 
-# ---------- 2. frames ----------
-def make_frames(kind, d):
-    if kind == "phrase":
-        return [
-            ("DAILY PHRASE", ORANGE, d["phrase"], "", ""),
-            ("TAMIL-LA", TEAL, d["meaning"], "", ""),
-            ("EXAMPLE", PURPLE, d["example"], d["example_meaning"], "Save pannunga & share pannunga!"),
-        ], [(0, d["phrase"]), (2, d["example"])]
-    return [
-        ("WRONG", RED, d["wrong"], "", ""),
-        ("RIGHT", GREEN, d["right"], d["reason"], ""),
-        ("EXAMPLE", PURPLE, d["example"], d["example_meaning"], "Save pannunga & share pannunga!"),
-    ], [(1, d["right"]), (2, d["example"])]
+INTRO = """You run an Instagram page "Pesalam English" that teaches spoken English to Tamil speakers (students, freshers, working people).
+Style: friendly Tanglish (Tamil written in English letters mixed with English), like a friend talking. Never childish, never rude.
+The English must be correct and natural. The Tanglish must be simple and easy to read."""
 
 
+# ================= drawing =================
 def wrap(draw, text, font, max_w):
     lines, cur = [], ""
     for w in text.split():
@@ -166,27 +126,31 @@ def fit(draw, text, font_path, sizes, max_w, max_h, lh=1.25):
     return f, lines, int(s * lh)
 
 
-def draw_frame(label, color, big, small, cta, palette, font_path, out):
+def draw_frame(label, color, big, small, cta, palette, font_path, out,
+               size=(1080, 1920), center=0.41, handle_y=None, extra=""):
+    w, h = size
+    handle_y = handle_y or int(h * 0.755)
     top, bot = palette
-    img = Image.new("RGB", (W, H))
+    img = Image.new("RGB", (w, h))
     d = ImageDraw.Draw(img)
-    for y in range(H):
-        t = y / H
-        d.line([(0, y), (W, y)], fill=tuple(int(top[i] * (1 - t) + bot[i] * t) for i in range(3)))
-    # soft decorative circles
-    ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    for y in range(h):
+        t = y / h
+        d.line([(0, y), (w, y)], fill=tuple(int(top[i] * (1 - t) + bot[i] * t) for i in range(3)))
+    ov = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     od = ImageDraw.Draw(ov)
     od.ellipse([-250, -200, 450, 500], fill=color + (38,))
-    od.ellipse([650, 1250, 1350, 1950], fill=color + (30,))
+    od.ellipse([w - 430, h - 700, w + 270, h + 0], fill=color + (30,))
     img = Image.alpha_composite(img.convert("RGBA"), ov).convert("RGB")
     d = ImageDraw.Draw(img)
 
-    max_w = W - 220
-    bf, blines, blh = fit(d, big, font_path, range(112, 50, -4), max_w, 640)
-    sf = sl = slh = None
-    slines = []
+    max_w = w - 220
+    bf, blines, blh = fit(d, big, font_path, range(112, 50, -4), max_w, int(h * 0.34))
+    sf = ef = None
+    slines, elines, slh, elh = [], [], 0, 0
     if small:
-        sf, slines, slh = fit(d, small, font_path, range(50, 28, -2), max_w, 260, 1.3)
+        sf, slines, slh = fit(d, small, font_path, range(50, 28, -2), max_w, int(h * 0.14), 1.3)
+    if extra:
+        ef, elines, elh = fit(d, extra, font_path, range(42, 26, -2), max_w, int(h * 0.12), 1.3)
     cf = ImageFont.truetype(font_path, 40)
     lf = ImageFont.truetype(font_path, 44)
 
@@ -194,35 +158,87 @@ def draw_frame(label, color, big, small, cta, palette, font_path, out):
     block = pill_h + gap + len(blines) * blh
     if slines:
         block += 50 + len(slines) * slh
+    if elines:
+        block += 40 + len(elines) * elh
     if cta:
         block += 70 + 60
-    y = int(H * 0.45 - block / 2)
+    y = int(h * center - block / 2)
 
     lw = d.textlength(label, font=lf)
-    x0 = (W - lw) / 2 - 44
+    x0 = (w - lw) / 2 - 44
     d.rounded_rectangle([x0, y, x0 + lw + 88, y + pill_h], radius=46, fill=color)
-    d.text((W / 2, y + pill_h / 2), label, font=lf, fill="white", anchor="mm")
+    d.text((w / 2, y + pill_h / 2), label, font=lf, fill="white", anchor="mm")
     y += pill_h + gap
 
     for line in blines:
-        d.text((W / 2 + 3, y + 3), line, font=bf, fill=(0, 0, 0), anchor="mt")
-        d.text((W / 2, y), line, font=bf, fill="white", anchor="mt")
+        d.text((w / 2 + 3, y + 3), line, font=bf, fill=(0, 0, 0), anchor="mt")
+        d.text((w / 2, y), line, font=bf, fill="white", anchor="mt")
         y += blh
     if slines:
         y += 50
         for line in slines:
-            d.text((W / 2, y), line, font=sf, fill=(255, 226, 160), anchor="mt")
+            d.text((w / 2, y), line, font=sf, fill=(255, 226, 160), anchor="mt")
             y += slh
+    if elines:
+        y += 40
+        for line in elines:
+            d.text((w / 2, y), line, font=ef, fill=(215, 215, 235), anchor="mt")
+            y += elh
     if cta:
         y += 70
-        d.text((W / 2, y), cta, font=cf, fill=color, anchor="mt")
+        d.text((w / 2, y), cta, font=cf, fill=color, anchor="mt")
 
     hf = ImageFont.truetype(font_path, 38)
-    d.text((W / 2, 1400), HANDLE, font=hf, fill=(225, 220, 240), anchor="mm")
-    img.save(out)
+    d.text((w / 2, handle_y), HANDLE, font=hf, fill=(225, 220, 240), anchor="mm")
+    if out.lower().endswith((".jpg", ".jpeg")):
+        img.save(out, quality=93)
+    else:
+        img.save(out)
 
 
-# ---------- 3. voice + music ----------
+# ================= REEL =================
+def reel_content(history):
+    kind = random.choice(["phrase", "mistake"])
+    area = random.choice(AREAS)
+    recent = "\n".join("- " + x for x in history[-100:])
+    if kind == "phrase":
+        fields = ('- "phrase": a natural English phrase or sentence people really use (max 8 words)\n'
+                  '- "meaning": its meaning in Tanglish (max 12 words)\n')
+        need = ["phrase", "meaning"]
+    else:
+        fields = ('- "wrong": a REAL common mistake Tamil speakers make in English (max 8 words)\n'
+                  '- "right": the correct version (max 8 words)\n'
+                  '- "reason": why, in Tanglish (max 14 words)\n')
+        need = ["wrong", "right", "reason"]
+    prompt = f"""{INTRO}
+Make ONE Instagram Reel lesson. Topic area: {area}.
+Do NOT repeat or closely resemble these earlier items:
+{recent}
+
+Return ONLY JSON with keys:
+{fields}- "example": one natural example sentence using it (max 14 words)
+- "example_meaning": Tanglish meaning of the example (max 16 words)
+- "caption": Tanglish caption: a hook line, 2-3 short lines recapping the lesson, a line asking people to save and share, and one easy question to comment. No hashtags in it.
+- "hashtags": array of 5 relevant hashtags starting with #"""
+    data = gemini_json(prompt)
+    for k in need + ["example", "example_meaning", "caption", "hashtags"]:
+        if not data.get(k):
+            raise RuntimeError(f"Gemini response missing '{k}': {data}")
+    key = data["phrase"] if kind == "phrase" else data["right"]
+    return kind, data, key
+
+
+def reel_frames(kind, d):
+    cta = "Save pannunga & share pannunga!"
+    if kind == "phrase":
+        return [("DAILY PHRASE", ORANGE, d["phrase"], "", ""),
+                ("TAMIL-LA", TEAL, d["meaning"], "", ""),
+                ("EXAMPLE", PURPLE, d["example"], d["example_meaning"], cta)], [(0, d["phrase"]), (2, d["example"])]
+    return [("WRONG", RED, d["wrong"], "", ""),
+            ("RIGHT", GREEN, d["right"], d["reason"], ""),
+            ("EXAMPLE", PURPLE, d["example"], d["example_meaning"], cta)], [(1, d["right"]), (2, d["example"])]
+
+
 def tts(text, out):
     try:
         import edge_tts
@@ -256,8 +272,7 @@ def make_pad(dur, out="pad.wav"):
     return out
 
 
-# ---------- 4. video ----------
-def build_video(frames, voice_items, out="reel.mp4"):
+def build_reel(frames, voice_items, out="reel.mp4"):
     palette = random.choice(PALETTES)
     font_path = get_font_path()
     voices = {}
@@ -275,9 +290,9 @@ def build_video(frames, voice_items, out="reel.mp4"):
     for i, (label, color, big, small, cta) in enumerate(frames):
         png = f"frame{i}.png"
         draw_frame(label, color, big, small, cta, palette, font_path, png)
-        frames_n = int(seg_lens[i] * 30)
+        n = int(seg_lens[i] * 30)
         vf = (f"scale=1188:2112,zoompan=z='1+0.0004*on':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
-              f"d={frames_n}:s=1080x1920:fps=30,fade=t=in:st=0:d=0.35,format=yuv420p")
+              f"d={n}:s=1080x1920:fps=30,fade=t=in:st=0:d=0.35,format=yuv420p")
         run(["ffmpeg", "-y", "-i", png, "-vf", vf, "-t", f"{seg_lens[i]:.2f}", "-an",
              "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", f"seg{i}.mp4"])
         segs.append(f"seg{i}.mp4")
@@ -288,15 +303,14 @@ def build_video(frames, voice_items, out="reel.mp4"):
 
     pad = make_pad(total + 0.5)
     inputs = ["-i", "concat.mp4", "-i", pad]
-    parts, labels, starts = [], [], 0.0
-    starts_by_seg = [sum(seg_lens[:i]) for i in range(3)]
+    parts, labels = [], []
+    seg_starts = [sum(seg_lens[:i]) for i in range(3)]
     for n, (seg, (p, dur)) in enumerate(voices.items()):
         inputs += ["-i", p]
-        ms = int((starts_by_seg[seg] + 0.5) * 1000)
+        ms = int((seg_starts[seg] + 0.5) * 1000)
         parts.append(f"[{n + 2}:a]adelay={ms}:all=1[v{n}]")
         labels.append(f"[v{n}]")
-    fc = ";".join(parts)
-    fc += f";{''.join(labels)}amix=inputs={len(labels)}:normalize=0[voice];"
+    fc = ";".join(parts) + f";{''.join(labels)}amix=inputs={len(labels)}:normalize=0[voice];"
     fc += "[1:a]volume=0.25[pad];[voice][pad]amix=inputs=2:duration=longest:normalize=0[a]"
     run(["ffmpeg", "-y"] + inputs + ["-filter_complex", fc, "-map", "0:v", "-map", "[a]",
          "-t", f"{total:.2f}", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-ac", "2",
@@ -305,13 +319,61 @@ def build_video(frames, voice_items, out="reel.mp4"):
     return out
 
 
-# ---------- 5. hosting + Instagram ----------
-def host_video(path):
+# ================= CAROUSEL =================
+def carousel_content(history):
+    area = random.choice(AREAS)
+    recent = "\n".join("- " + x for x in history[-100:])
+    prompt = f"""{INTRO}
+Make ONE Instagram swipe carousel: 5 useful phrases for this topic area: {area}.
+Do NOT repeat or closely resemble these earlier items:
+{recent}
+
+Return ONLY JSON with keys:
+- "title": cover title, max 8 words (example: "5 phrases for office meetings")
+- "items": array of exactly 5 objects, each with "phrase" (natural English, max 8 words), "meaning" (Tanglish, max 12 words), "example" (English sentence using it, max 14 words)
+- "caption": Tanglish caption: a hook line, 2 short lines about what they will learn, a line asking people to save and share, and one easy question to comment. No hashtags in it.
+- "hashtags": array of 5 relevant hashtags starting with #"""
+    data = gemini_json(prompt)
+    items = data.get("items") or []
+    if len(items) < 3 or not data.get("title") or not data.get("caption") or not data.get("hashtags"):
+        raise RuntimeError(f"Gemini carousel response incomplete: {data}")
+    for it in items:
+        for k in ("phrase", "meaning", "example"):
+            if not it.get(k):
+                raise RuntimeError(f"Carousel item missing '{k}': {it}")
+    return data, data["title"]
+
+
+def build_carousel(data):
+    palette = random.choice(PALETTES)
+    font_path = get_font_path()
+    size, kw = (1080, 1350), dict(center=0.47, handle_y=1270)
+    items = data["items"][:5]
+    colors = [ORANGE, TEAL, PURPLE, GREEN, GOLD]
+    paths = []
+    draw_frame("SWIPE >>", ORANGE, data["title"], "Save pannikonga, apram use pannalam", "",
+               palette, font_path, "slide0.jpg", size=size, **kw)
+    paths.append("slide0.jpg")
+    for i, it in enumerate(items, 1):
+        p = f"slide{i}.jpg"
+        draw_frame(f"PHRASE {i}/{len(items)}", colors[(i - 1) % len(colors)], it["phrase"], it["meaning"], "",
+                   palette, font_path, p, size=size, extra="Eg: " + it["example"], **kw)
+        paths.append(p)
+    p = f"slide{len(items) + 1}.jpg"
+    draw_frame("SAVE THIS", GREEN, "Daily English tips-ku follow pannunga",
+               "Friends-ku share pannunga", "", palette, font_path, p, size=size, **kw)
+    paths.append(p)
+    return paths
+
+
+# ================= hosting + Instagram =================
+def host_file(path, kind):
+    """kind = 'video' or 'image'. Returns a public URL."""
     if CLOUD and PRESET:
         with open(path, "rb") as f:
-            r = requests.post(f"https://api.cloudinary.com/v1_1/{CLOUD}/video/upload",
+            r = requests.post(f"https://api.cloudinary.com/v1_1/{CLOUD}/{kind}/upload",
                               data={"upload_preset": PRESET}, files={"file": f}, timeout=300)
-        print("Cloudinary:", r.status_code, r.text[:300])
+        print("Cloudinary:", r.status_code, r.text[:200])
         r.raise_for_status()
         return r.json()["secure_url"]
     print("Cloudinary not configured, trying catbox.moe")
@@ -323,63 +385,92 @@ def host_video(path):
     return r.text.strip()
 
 
-def ig_publish(video_url, caption):
-    h = {"Authorization": f"Bearer {IG_TOKEN}"}
-    r = requests.post(f"{IG_BASE}/{IG_ID}/media", headers=h,
-                      data={"media_type": "REELS", "video_url": video_url, "caption": caption,
-                            "share_to_feed": "true", "access_token": IG_TOKEN}, timeout=90)
-    print("IG container:", r.status_code, r.text[:300])
+def ig_headers():
+    return {"Authorization": f"Bearer {IG_TOKEN}"}
+
+
+def ig_create(data):
+    data = dict(data, access_token=IG_TOKEN)
+    r = requests.post(f"{IG_BASE}/{IG_ID}/media", headers=ig_headers(), data=data, timeout=90)
+    print("IG create:", r.status_code, r.text[:300])
     r.raise_for_status()
-    cid = r.json()["id"]
-    for _ in range(36):
-        time.sleep(10)
-        s = requests.get(f"{IG_BASE}/{cid}", headers=h,
+    return r.json()["id"]
+
+
+def ig_wait(container_id, tries=36, delay=10):
+    for _ in range(tries):
+        time.sleep(delay)
+        s = requests.get(f"{IG_BASE}/{container_id}", headers=ig_headers(),
                          params={"fields": "status_code,status", "access_token": IG_TOKEN}, timeout=60).json()
         print("IG status:", s)
         code = s.get("status_code")
         if code == "FINISHED":
-            break
+            return
         if code in ("ERROR", "EXPIRED"):
             raise RuntimeError(f"Instagram processing failed: {s}")
-    else:
-        raise RuntimeError("Instagram processing timed out")
-    p = requests.post(f"{IG_BASE}/{IG_ID}/media_publish", headers=h,
-                      data={"creation_id": cid, "access_token": IG_TOKEN}, timeout=90)
+    raise RuntimeError("Instagram processing timed out")
+
+
+def ig_publish(container_id):
+    p = requests.post(f"{IG_BASE}/{IG_ID}/media_publish", headers=ig_headers(),
+                      data={"creation_id": container_id, "access_token": IG_TOKEN}, timeout=90)
     print("IG publish:", p.status_code, p.text[:300])
     p.raise_for_status()
     return p.json().get("id")
 
 
-def send_preview(video, text):
-    if not (TG_TOKEN and TG_CHAT):
-        print("No Telegram configured, skipping preview")
-        return
-    with open(video, "rb") as f:
-        requests.post(f"https://api.telegram.org/bot{TG_TOKEN}/sendVideo",
-                      data={"chat_id": TG_CHAT, "caption": text[:900]}, files={"video": f}, timeout=300)
+def post_reel(video_path, caption):
+    url = host_file(video_path, "video")
+    cid = ig_create({"media_type": "REELS", "video_url": url, "caption": caption, "share_to_feed": "true"})
+    ig_wait(cid)
+    return ig_publish(cid)
+
+
+def post_carousel(image_paths, caption):
+    children = []
+    for p in image_paths:
+        url = host_file(p, "image")
+        cid = ig_create({"image_url": url, "is_carousel_item": "true"})
+        ig_wait(cid, tries=12, delay=5)
+        children.append(cid)
+    parent = ig_create({"media_type": "CAROUSEL", "children": ",".join(children), "caption": caption})
+    ig_wait(parent)
+    return ig_publish(parent)
+
+
+# ================= main =================
+def pick_format():
+    if POST_FORMAT in ("reel", "carousel"):
+        return POST_FORMAT
+    import datetime
+    ist = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=5, minutes=30)
+    return "reel" if ist.hour < 16 else "carousel"
 
 
 def main():
     history = load_history()
-    kind = random.choice(["phrase", "mistake"])
-    data = generate_content(kind, history)
-    key = data["phrase"] if kind == "phrase" else data["right"]
-    print("Kind:", kind, "|", key)
+    fmt = pick_format()
+    print("Format:", fmt, "| dry run:", DRY_RUN)
 
-    frames, voice_items = make_frames(kind, data)
-    video = build_video(frames, voice_items)
+    if fmt == "reel":
+        kind, data, key = reel_content(history)
+        frames, voice_items = reel_frames(kind, data)
+        media = build_reel(frames, voice_items)
+    else:
+        data, key = carousel_content(history)
+        media = build_carousel(data)
+    print("Item:", key)
     caption = data["caption"].strip() + "\n\n" + " ".join(data["hashtags"])
 
     if DRY_RUN:
-        send_preview(video, "DRY RUN (not posted)\n\n" + caption)
-        print("Dry run finished, nothing published")
+        print("DRY RUN: files created, nothing published. Download them from the run's Artifacts.")
+        print("Caption preview:\n" + caption)
         return
 
-    url = host_video(video)
-    media_id = ig_publish(url, caption)
+    media_id = post_reel(media, caption) if fmt == "reel" else post_carousel(media, caption)
     history.append(key)
     save_history(history)
-    notify(f"Posted to Instagram: {key} (media id {media_id})")
+    notify(f"Posted {fmt} to Instagram: {key} (id {media_id})")
     print("Posted successfully")
 
 
