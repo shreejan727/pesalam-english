@@ -8,6 +8,11 @@ on:
         type: choice
         default: auto
         options: [auto, reel, carousel]
+      post_type:
+        description: "Post type (auto = every 3rd post sells an ebook)"
+        type: choice
+        default: auto
+        options: [auto, promo, value]
       dry_run:
         description: "Dry run (build files, do not publish)"
         type: boolean
@@ -68,6 +73,13 @@ jobs:
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
           POST_FORMAT: ${{ inputs.post_format || 'auto' }}
+          POST_TYPE: ${{ inputs.post_type || 'auto' }}
+          # Optional: set these under Settings > Secrets and variables > Actions > Variables
+          EBOOK1_KEYWORD: ${{ vars.EBOOK1_KEYWORD }}
+          EBOOK1_DESC: ${{ vars.EBOOK1_DESC }}
+          EBOOK2_KEYWORD: ${{ vars.EBOOK2_KEYWORD }}
+          EBOOK2_DESC: ${{ vars.EBOOK2_DESC }}
+          PROMO_EVERY: ${{ vars.PROMO_EVERY }}
           DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
         run: python "${{ steps.find.outputs.script }}"
 
