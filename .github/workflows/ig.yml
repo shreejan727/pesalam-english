@@ -17,10 +17,11 @@ on:
         description: "Dry run (build files, do not publish)"
         type: boolean
         default: false
-  # Automatic posting (GitHub uses UTC time):
-  schedule:
-    - cron: "30 3 * * *"    # 09:00 IST -> reel
-    - cron: "30 12 * * *"   # 06:00 PM IST -> carousel
+  # AUTO-POSTING PAUSED (Meta API access blocked). To turn it back on,
+  # remove the "# " in front of the 3 lines below (GitHub uses UTC time):
+  # schedule:
+  #   - cron: "30 3 * * *"    # 09:00 IST -> reel
+  #   - cron: "30 12 * * *"   # 06:00 PM IST -> carousel
 
 permissions:
   contents: write   # needed to commit used.json back to the repo
