@@ -22,6 +22,16 @@ VOICES = {"A": os.environ.get("TTS_VOICE_MALE") or "en-IN-PrabhatNeural",
 VOICE_FALLBACKS = {"A": ["en-US-GuyNeural", "en-GB-RyanNeural"],
                    "B": ["en-IN-NeerjaNeural", "en-US-AvaMultilingualNeural"]}
 
+# ---- delivery: a real person changes speed and pitch on every sentence ----
+# edge-tts accepts rate as "+N%" and pitch as "+NHz" ONLY (anything else raises
+# ValueError, which would silently drop us to the robotic gTTS fallback).
+PROSODY = {"A": dict(rate=["-2%", "+0%", "+2%", "+4%"], pitch=["+0Hz", "+1Hz", "+2Hz"]),
+           "B": dict(rate=["-1%", "+1%", "+3%", "+5%"], pitch=["+1Hz", "+2Hz", "+4Hz"])}
+# tone of each kind of line: hook = bright and quick, phrase card = slow and
+# clear so learners can repeat it, call-to-action = warm and unhurried
+KIND_RATE = {"hook": "+6%", "phrase": "-12%", "cta": "-4%"}
+KIND_PITCH = {"hook": "+4Hz", "phrase": "+0Hz", "cta": "+2Hz"}
+
 # ---- guide posts: no book name, no price. People comment a KEYWORD and an automation DMs the link ----
 EBOOKS = [
     {"name": "beginner",
@@ -189,7 +199,8 @@ def gemini_json(prompt):
 
 INTRO = """You run an Instagram page "Pesalam English" that teaches spoken English to Tamil speakers (students, freshers, working people).
 Write ONLY in very simple, clear, natural English: short sentences and everyday words, the way a friendly teacher would speak slowly. Never use Tamil or Tanglish. Never childish, never rude.
-The English must be correct and natural."""
+The English must be correct and natural.
+The characters are real friends talking, not actors reading a script: use everyday contractions (I'm, I've, don't, it's, that's, we're) and a natural reaction word where it truly fits (Oh, Nice, Hmm, Really, Aha). Never write formal, textbook or word-by-word translation English. The words must be easy to say out loud."""
 
 
 def is_promo(history):
@@ -231,7 +242,7 @@ Do NOT repeat or closely resemble these earlier lessons:
 Return ONLY JSON with keys:
 - "hook": a curious opening line for the video, in simple English (max 9 words), for example "Can you say this at work?"
 - "scene": a short place label (max 3 words), for example "At the office"
-- "dialogue": array of 5 or 6 objects {{"speaker": "A" or "B", "text": one natural spoken sentence, max 14 words}}. Speakers must alternate and start with A. The key phrase must clearly appear in the conversation.
+- "dialogue": array of 5 or 6 objects {{"speaker": "A" or "B", "text": one natural spoken sentence, with contractions, the way people really talk, max 14 words}}. Speakers must alternate and start with A. The key phrase must clearly appear in the conversation.
 - "phrase": the key phrase or sentence being taught, copied EXACTLY as it appears in the dialogue (max 8 words)
 - "meaning": what it means, in very simple English (max 12 words)
 - "caption": caption in simple English: a hook line, 2 short lines recapping the lesson, and one easy question for people to answer in the comments. No hashtags, no call to action, no link.
@@ -262,7 +273,7 @@ In the LAST line, Priya tells Ravi to comment the word {kw} under this post, and
 Return ONLY JSON with keys:
 - "hook": curious opening line, simple English (max 9 words)
 - "scene": short place label (max 3 words)
-- "dialogue": array of exactly 6 objects {{"speaker": "A" or "B", "text": one natural spoken sentence, max 16 words}}. Alternate speakers, start with A, end with B.
+- "dialogue": array of exactly 6 objects {{"speaker": "A" or "B", "text": one natural spoken sentence, with contractions, the way people really talk, max 16 words}}. Alternate speakers, start with A, end with B.
 - "caption": caption in simple English: a hook line, 2 short helpful lines, and one easy question. No hashtags, no link, no call to action.
 - "hashtags": array of 5 relevant hashtags starting with #"""
     data = gemini_json(prompt)
@@ -283,7 +294,18 @@ def build_caption(data, kw):
 
 
 # ================= voice =================
-def tts(text, out, who="B", rate="+0%"):
+def speak(who, kind="line", text="", key_phrase=""):
+    """Speed/pitch for one utterance. Varies every line so the conversation
+    never sounds like a metronome, with a tone that fits the kind of line."""
+    p = PROSODY.get(who, PROSODY["B"])
+    rate = KIND_RATE.get(kind) or random.choice(p["rate"])
+    pitch = KIND_PITCH.get(kind) or random.choice(p["pitch"])
+    if kind == "line" and key_phrase and key_phrase.lower() in (text or "").lower():
+        rate, pitch = "-6%", "+1Hz"        # slow down for the key phrase
+    return rate, pitch
+
+
+def tts(text, out, who="B", rate="+0%", pitch="+0Hz"):
     voices = [VOICES[who]] + VOICE_FALLBACKS[who]
     try:
         import edge_tts
@@ -291,11 +313,11 @@ def tts(text, out, who="B", rate="+0%"):
             for attempt in range(2):
                 try:
                     async def go():
-                        await edge_tts.Communicate(text, v, rate=rate).save(out)
+                        await edge_tts.Communicate(text, v, rate=rate, pitch=pitch).save(out)
                     asyncio.run(go())
                     if os.path.getsize(out) < 2000:
                         raise RuntimeError("empty audio")
-                    print(f"TTS ok [{who}] voice={v}")
+                    print(f"TTS ok [{who}] voice={v} rate={rate} pitch={pitch}")
                     return out
                 except Exception as e:
                     print(f"edge-tts failed voice={v} try={attempt + 1}: {e}")
@@ -306,6 +328,22 @@ def tts(text, out, who="B", rate="+0%"):
     from gtts import gTTS
     gTTS(text, lang="en", tld="co.in").save(out)
     return out
+
+
+def normalize_audio(path):
+    """Same loudness for every line, so the male/female voices do not jump
+    around in volume (non-fatal: keeps the original if ffmpeg disagrees)."""
+    tmp = path + ".norm.mp3"
+    try:
+        r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", path,
+                            "-af", "loudnorm=I=-16:TP=-1.5:LRA=11", tmp],
+                           capture_output=True, text=True)
+        if r.returncode == 0 and os.path.exists(tmp) and os.path.getsize(tmp) > 1500:
+            os.replace(tmp, path)
+        else:
+            print("loudness normalize skipped:", (r.stderr or "").strip()[-200:])
+    except Exception as e:
+        print("loudness normalize skipped:", e)
 
 
 def envelope(path):
@@ -541,36 +579,43 @@ def build_story_reel(data, kw, with_phrase, out="reel.mp4"):
     palette = random.choice(PALETTES)
     bg = make_bg(palette, ORANGE)
     scene_label = data["scene"].upper()
-    phrase = data.get("phrase") if with_phrase else None
+    # the keyword is what people must comment, so promo lines slow down on it
+    # and the bubble highlights it in orange
+    phrase = data.get("phrase") if with_phrase else kw
 
     # ----- voices -----
     tl = []          # timeline segments
     voices = []      # (file, start_seconds, who, envelope)
     cur = 0.0
 
-    def add_voice(text, who, start, rate="+0%"):
-        p = tts(text, f"voice{len(voices)}.mp3", who, rate)
+    def add_voice(text, who, start, kind="line"):
+        rate, pitch = speak(who, kind, text, phrase)
+        p = tts(text, f"voice{len(voices)}.mp3", who, rate, pitch)
+        normalize_audio(p)
         dur = media_duration(p)
         voices.append((p, start, who, envelope(p), dur))
         return dur
 
-    dur = add_voice(data["hook"], "B", cur + 0.35)
-    L = max(2.8, dur + 1.0)
+    dur = add_voice(data["hook"], "B", cur + 0.30, "hook")
+    L = max(2.4, dur + 0.8)
     tl.append(dict(kind="hook", start=cur, end=cur + L))
     cur += L
     for line in data["dialogue"]:
-        dur = add_voice(line["text"], line["speaker"], cur + 0.3)
-        L = dur + 0.3 + 0.55
-        tl.append(dict(kind="line", start=cur, end=cur + L, who=line["speaker"], text=line["text"], pop=cur + 0.2))
+        lead = random.uniform(0.14, 0.24)      # human timing, not a fixed beat
+        gap = random.uniform(0.26, 0.46)
+        dur = add_voice(line["text"], line["speaker"], cur + lead, "line")
+        L = lead + dur + gap
+        tl.append(dict(kind="line", start=cur, end=cur + L, who=line["speaker"],
+                       text=line["text"], pop=cur + lead * 0.7))
         cur += L
     if with_phrase:
-        dur = add_voice(data["phrase"], "B", cur + 0.4, "-12%")
-        L = max(4.0, dur + 1.8)
+        dur = add_voice(data["phrase"], "B", cur + 0.35, "phrase")
+        L = max(3.6, dur + 1.5)
         tl.append(dict(kind="phrase", start=cur, end=cur + L))
         cur += L
     cta_text = f"Want the full guide? Comment {kw}, and I will send the link to your DM."
-    dur = add_voice(cta_text, "B", cur + 0.35)
-    L = dur + 1.3
+    dur = add_voice(cta_text, "B", cur + 0.3, "cta")
+    L = dur + 1.1
     tl.append(dict(kind="cta", start=cur, end=cur + L))
     cur += L
     total = cur
