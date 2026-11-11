@@ -32,7 +32,9 @@ concurrency:
 jobs:
   post:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # Rendering + uploading + Instagram's container wait loops can take ~25 min
+    # for a carousel, so keep enough headroom above the steps' own timeouts.
+    timeout-minutes: 45
 
     steps:
       - uses: actions/checkout@v5
@@ -42,29 +44,46 @@ jobs:
           python-version: "3.12"
 
       - name: Install system packages
-        timeout-minutes: 8
+        timeout-minutes: 10
         run: |
-          # ffmpeg is often already on the runner; only install it when missing.
-          # Each attempt is limited to 3 minutes so a slow Ubuntu mirror cannot hang the whole job.
+          # ffmpeg is often already on the runner; only fetch it when missing.
           if command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1; then
             echo "ffmpeg already installed"
           else
-            # The default Azure mirror of the runner can be unreachable (it was, for several runs).
-            # Point apt to the main Ubuntu servers instead.
-            for f in /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list; do
-              if [ -f "$f" ]; then
-                sudo sed -i -E 's#(mirror\+file:/etc/apt/apt-mirrors\.txt|https?://azure\.archive\.ubuntu\.com/ubuntu/?)#http://archive.ubuntu.com/ubuntu/#g' "$f"
-              fi
-            done
-            ok=0
-            for i in 1 2 3; do
-              if timeout 120 sudo apt-get update -o Acquire::Retries=1 -o Acquire::http::Timeout=15 \
-                 && timeout 150 sudo apt-get install -y --no-install-recommends -o Acquire::Retries=1 -o Acquire::http::Timeout=15 ffmpeg fonts-dejavu-core; then
-                ok=1; break
-              fi
-              echo "apt attempt $i failed, retrying..."; sleep 5
-            done
-            [ "$ok" = "1" ] || { echo "Could not install ffmpeg"; exit 1; }
+            # NOTE: do NOT use plain apt-get here. The Azure mirror the hosted
+            # runner points at was unreachable and apt-get update hung until the
+            # step timeout killed the whole job. A static build needs no apt.
+            get_static() {
+              rm -rf /tmp/ffdl /tmp/ffmpeg.tar.xz
+              mkdir -p /tmp/ffdl
+              curl -fsSL --retry 2 --connect-timeout 15 --max-time 120 -o /tmp/ffmpeg.tar.xz "$1" || return 1
+              tar -xJf /tmp/ffmpeg.tar.xz -C /tmp/ffdl || return 1
+              FF=$(find /tmp/ffdl -type f -name ffmpeg -print -quit)
+              FP=$(find /tmp/ffdl -type f -name ffprobe -print -quit)
+              [ -n "$FF" ] && [ -n "$FP" ] || return 1
+              sudo install -m 0755 "$FF" "$FP" /usr/local/bin/
+            }
+            if get_static "https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz" ||
+               get_static "https://github.com/BtbN/FFmpeg-Builds/releases/latest/download/ffmpeg-master-latest-linux64-gpl.tar.xz"; then
+              echo "static ffmpeg installed"
+            else
+              # Last resort: apt, but pointed at the main Ubuntu servers and
+              # hard-capped so a dead mirror can never hang the job again.
+              echo "Static download failed, falling back to apt"
+              for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+                [ -f "$f" ] && sudo sed -i -E 's#(mirror\+file:/etc/apt/apt-mirrors\.txt|https?://azure\.archive\.ubuntu\.com/ubuntu/?)#http://archive.ubuntu.com/ubuntu/#g' "$f"
+              done
+              timeout 90 sudo apt-get update -o Acquire::Retries=1 -o Acquire::http::Timeout=10
+              timeout 150 sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core
+            fi
+          fi
+          ffmpeg -version
+          ffprobe -version
+
+          # Fallback font used by post.py if the Poppins download fails (optional).
+          if [ ! -f /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf ]; then
+            timeout 60 sudo apt-get update -o Acquire::Retries=1 -o Acquire::http::Timeout=10 || true
+            timeout 90 sudo apt-get install -y --no-install-recommends fonts-dejavu-core || true
           fi
 
       - name: Install Python packages
