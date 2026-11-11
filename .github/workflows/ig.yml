@@ -17,11 +17,10 @@ on:
         description: "Dry run (build files, do not publish)"
         type: boolean
         default: false
-  # AUTO-POSTING PAUSED (Meta API access blocked). To turn it back on,
-  # remove the "# " in front of the 3 lines below (GitHub uses UTC time):
-  # schedule:
-  #   - cron: "30 3 * * *"    # 09:00 IST -> reel
-  #   - cron: "30 12 * * *"   # 06:00 PM IST -> carousel
+  # Automatic posting (GitHub uses UTC time):
+  schedule:
+    - cron: "30 3 * * *"    # 09:00 IST -> reel
+    - cron: "30 12 * * *"   # 06:00 PM IST -> carousel
 
 permissions:
   contents: write   # needed to commit used.json back to the repo
@@ -43,9 +42,23 @@ jobs:
           python-version: "3.12"
 
       - name: Install system packages
+        timeout-minutes: 8
         run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg fonts-dejavu-core
+          # ffmpeg is often already on the runner; only install it when missing.
+          # Each attempt is limited to 3 minutes so a slow Ubuntu mirror cannot hang the whole job.
+          if command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1; then
+            echo "ffmpeg already installed"
+          else
+            ok=0
+            for i in 1 2 3; do
+              if timeout 180 sudo apt-get update -o Acquire::Retries=3 -o Acquire::http::Timeout=20 \
+                 && timeout 180 sudo apt-get install -y --no-install-recommends -o Acquire::Retries=3 -o Acquire::http::Timeout=20 ffmpeg fonts-dejavu-core; then
+                ok=1; break
+              fi
+              echo "apt attempt $i failed, retrying..."; sleep 10
+            done
+            [ "$ok" = "1" ] || { echo "Could not install ffmpeg"; exit 1; }
+          fi
 
       - name: Install Python packages
         run: pip install requests pillow edge-tts gTTS
@@ -55,7 +68,11 @@ jobs:
         run: |
           # Picks the python file that contains the Instagram posting code
           # (case-insensitive, so ".PY" and file names with spaces also work)
-          SCRIPT=$(find . -maxdepth 2 -type f -not -path "./.git/*" -exec grep -l "IG_TOKEN" {} + 2>/dev/null | head -n 1 || true)
+          if [ -f post.py ]; then
+            SCRIPT=./post.py
+          else
+            SCRIPT=$(find . -maxdepth 2 -type f -name "*.py" -not -path "./.git/*" -exec grep -l "IG_TOKEN" {} + 2>/dev/null | head -n 1 || true)
+          fi
           if [ -z "$SCRIPT" ]; then
             echo "No python script containing IG_TOKEN found in repo root. Files here:"
             ls -la
