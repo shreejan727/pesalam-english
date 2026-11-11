@@ -125,6 +125,9 @@ jobs:
           EBOOK2_KEYWORD: ${{ vars.EBOOK2_KEYWORD }}
           EBOOK2_DESC: ${{ vars.EBOOK2_DESC }}
           PROMO_EVERY: ${{ vars.PROMO_EVERY }}
+          # Optional voice overrides (repo > Settings > Secrets and variables > Variables)
+          TTS_VOICE_MALE: ${{ vars.TTS_VOICE_MALE }}
+          TTS_VOICE_FEMALE: ${{ vars.TTS_VOICE_FEMALE }}
           DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
         run: python "${{ steps.find.outputs.script }}"
 
