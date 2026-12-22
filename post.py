@@ -120,7 +120,7 @@ def gemini_json(prompt):
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         for attempt in range(1, attempts + 1):
             try:
-                r = requests.post(url, headers={"x-goog-api-key": GEMINI_KEY}, json=body, timeout=180)
+                r = requests.post(url, headers={"x-goog-api-key": GEMINI_KEY}, json=body, timeout=55)
                 if r.status_code == 404:
                     last_err = RuntimeError(f"model {model} not found")
                     print(f"Gemini model {model} not found")

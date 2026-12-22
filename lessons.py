@@ -1,5 +1,6 @@
 """Lesson rotation, prompt contracts and checks before rendering."""
 import re
+import json
 import locations
 from difflib import SequenceMatcher
 
@@ -108,6 +109,14 @@ Build one practical sequence with five steps. Adapt the style to a swipe lesson.
     extra = ""
     if style in ("quiz", "mistake"):
         extra = "Alongside each phrase include wrong (one incorrect variant, max 8 words). Explain the error in meaning."
+    template = dict(scene=place, hook="...", caption="...", hashtags=["#tag"]*5)
+    item = dict(phrase="...", tamil="...", meaning="...")
+    if extra:
+        item["wrong"] = "..."
+    if fmt == "reel":
+        template.update(item, dialogue=[dict(speaker=x, text="...") for x in "ABAB"])
+    else:
+        template["items"] = [dict(item, example="...") for _ in range(5)]
     prompt = f"""Teach Tamil-speaking beginners spoken English. Style: {STYLES[style]}
 Required setting: {place}. {locations.BRIEFS[place]}
 Anchor the hook and dialogue or examples to a specific object or task here.
@@ -119,7 +128,11 @@ answer spoilers or clickbait. scene: exactly "{place}". caption: brief practice 
 phrase: natural correct English, max 8 words. tamil: idiomatic translation in Tamil script
 (max 9 words). meaning: simple English explanation, max 12 words.
 {task} {extra}
-Avoid these recent hooks and phrases: {history[-45:]}"""
+Avoid these recent hooks and phrases: {history[-45:]}
+Use this exact JSON structure. Keep scene and speaker values. Replace all placeholders.
+{json.dumps(template)}
+Use the exact English phrase in a spoken turn or its example. Tamil script only for tamil.
+Use short hashtags with no spaces. Keep the hook distinct from the phrase."""
     for attempt in range(3):
         data = model(prompt)
         try:
@@ -127,6 +140,11 @@ Avoid these recent hooks and phrases: {history[-45:]}"""
                 raise ValueError(f'Set scene to exactly "{place}" and use that setting throughout')
             return data, validate(data, fmt, style, history)
         except ValueError as error:
+            import os
+            if os.getenv("GITHUB_ACTIONS"):
+                category = str(error).split()[0] if str(error) else "invalid"
+                if re.fullmatch("[a-zA-Z]+", category):
+                    print(f"::warning::Lesson validation failed - {category}")
             if attempt == 2:
                 raise
             prompt += f"\nRetry with a fresh example. Previous issue: {error}"
