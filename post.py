@@ -187,7 +187,10 @@ def speak(who, kind="line", text="", key_phrase=""):
 def tts(text, out, who="B", rate="+0%", pitch="+0Hz", *, cast=None):
     import edge_tts
     cast = {} if cast is None else cast
-    candidates = [cast[who]] if who in cast else [VOICES[who], *VOICE_FALLBACKS[who]]
+    preferred = [VOICES[who], *VOICE_FALLBACKS[who]]
+    if os.getenv("VOICE_ENGINE") == "gemini":
+        preferred.insert(0, "en-US-AndrewMultilingualNeural" if who=="A" else "en-US-AvaMultilingualNeural")
+    candidates = [cast[who]] if who in cast else preferred
 
     async def render(voice):
         stream = edge_tts.Communicate(text, voice, rate=rate, pitch=pitch, boundary="WordBoundary")
@@ -268,7 +271,7 @@ def expressive_line(text, path, who, kind):
               "You are a young adult from Chennai talking to a close friend. "
               "Avoid announcer or classroom delivery. " + mood + "\nLine: " + text)
     response = requests.post(
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent",
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-tts-preview:generateContent",
         headers={"x-goog-api-key": GEMINI_KEY}, timeout=35,
         json={"contents":[{"parts":[{"text":prompt}]}],
               "generationConfig":{"responseModalities":["AUDIO"],"speechConfig":{
@@ -309,6 +312,8 @@ def render_story(data, style, cta, out, expressive):
             try:
                 marks = expressive_line(text,path,who,kind)
             except (requests.RequestException, ValueError, KeyError, IndexError, TypeError, subprocess.CalledProcessError) as exc:
+                reason = getattr(getattr(exc,"response",None),"status_code",None) or type(exc).__name__
+                print(f"::notice::Speech service response {reason}")
                 raise SpeechUnavailable from exc
         else:
             marks = tts(text, path, who, *speak(who, kind, text, data["phrase"]), cast=cast)
@@ -344,7 +349,10 @@ def render_story(data, style, cta, out, expressive):
     say(data["phrase"],"B","phrase")
     if cta:
         say(cta,"B","cta")
-    print("::notice::Speech engine " + ("Gemini" if expressive else "standard"))
+    engine = "Gemini" if expressive else "standard"
+    if not expressive and all("MultilingualNeural" in cast.get(w, "") for w in "AB"):
+        engine = "Andrew and Ava"
+    print("::notice::Speech engine " + engine)
     total = cur
     cmd = ["ffmpeg","-y","-v","error","-f","rawvideo","-pix_fmt","rgb24","-s",f"{W}x{H}",
            "-r",str(FPS),"-i","-","-c:v","libx264","-preset","veryfast","-crf","19",
