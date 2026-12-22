@@ -113,3 +113,21 @@ lesson prompts and recent public lesson history to that API first. On failure
 the workflow tries configured Zen, Gemini and then eligible reserve lessons.
 The Actions notices identify the successful writer without logging the key.
 For a preview select this branch, reel, story, value and keep dry run checked.
+
+## Daily Reel rotation
+
+The 09:00 IST Reel cycles through Warm Canvas, Clean Tech, Chalk Talk,
+Software Walkthrough, Pop Info, Data Story and Creator Motion Graphics.
+These are portrait adaptations drawn in Pillow. The characters, captions and
+location remain tied to the script. Data Story visualizes playback progress.
+The 18:00 IST carousel runs independently. Only successful reel records in
+used.json advance the cycle. Keep the pilot entry and subsequent history intact.
+
+## Practice site
+
+Serve docs/ as a static site. Both seven-day practice packs work without a
+login, payment or tracking. To update the PDFs after editing docs/packs.js,
+run `python -m http.server 8765 --bind 127.0.0.1 --directory docs` and in
+a second terminal run `node build-packs.cjs` with Playwright installed and
+CHROMIUM pointing at the browser executable. The builder tests the mobile
+layout and exercises before printing.
