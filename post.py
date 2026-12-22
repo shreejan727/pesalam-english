@@ -188,8 +188,9 @@ def tts(text, out, who="B", rate="+0%", pitch="+0Hz", *, cast=None):
     import edge_tts
     cast = {} if cast is None else cast
     preferred = [VOICES[who], *VOICE_FALLBACKS[who]]
-    if os.getenv("VOICE_ENGINE") == "gemini":
-        preferred.insert(0, "en-US-AndrewMultilingualNeural" if who=="A" else "en-US-AvaMultilingualNeural")
+    if os.getenv("VOICE_ENGINE") == "conversation":
+        preferred = (["en-US-AndrewNeural","en-US-BrianNeural"] if who=="A"
+                     else ["en-US-AvaNeural","en-US-EmmaNeural"])
     candidates = [cast[who]] if who in cast else preferred
 
     async def render(voice):
@@ -350,8 +351,8 @@ def render_story(data, style, cta, out, expressive):
     if cta:
         say(cta,"B","cta")
     engine = "Gemini" if expressive else "standard"
-    if not expressive and all("MultilingualNeural" in cast.get(w, "") for w in "AB"):
-        engine = "Andrew and Ava"
+    if not expressive and os.getenv("VOICE_ENGINE")=="conversation" and len(cast)==2:
+        engine = " and ".join(cast.values())
     print("::notice::Speech engine " + engine)
     total = cur
     cmd = ["ffmpeg","-y","-v","error","-f","rawvideo","-pix_fmt","rgb24","-s",f"{W}x{H}",
