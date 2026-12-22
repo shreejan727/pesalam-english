@@ -68,3 +68,28 @@ Record the location, hook, average watch time divided by reel duration,
 saves per 1,000 accounts reached, and follows per 1,000 accounts reached
 from Instagram Insights. Compare multiple posts before changing the mix.
 Keep guide promotions off while there is no deliverable product.
+
+## Topic planning and provider failures
+
+Scheduled and manual auto-style runs check the Google Trends India RSS feed.
+For items published in the past 36 hours, the planner uses the first matching
+category with a location outside the last four posts of that format. It sends
+only a fixed lesson brief to the writer. No headlines, links or feed text
+are sent. This is a search-interest signal, not Instagram analytics. The
+usual rotation runs when there is no match. Set the Actions variable
+`TREND_TOPICS=false` to disable. Explicit styles and promos skip the feed.
+
+Gemini remains the default. A manual dry run also checks the public OpenCode
+Zen model catalog when accessible. To opt in, set the Actions secret
+`OPENCODE_API_KEY` and variable `ZEN_MODEL` to a verified listed DeepSeek
+ID ending in -free. Check the provider's current terms, pricing and data
+policy first. This sends the lesson prompt and recent public lesson history
+to Zen. The adapter uses the Zen chat completions endpoint and skips missing
+or unlisted models. No paid Zen ID is selected automatically. Gemini remains
+the fallback when configured.
+
+Each candidate must pass the same checks. Auto and story runs can use one
+of four reviewed stories or two carousels if providers are unavailable or
+return invalid content. These are finite and never reused while their hooks
+remain in used.json. Other manual styles and promotions fail closed. Voice
+failures still stop the reel. Only successful live posts update history.
