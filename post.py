@@ -366,7 +366,7 @@ def render_story(data, style, cta, out, expressive):
         parts.append(f"[{k}:a]adelay={int(vs * 1000)}:all=1[a{k}]")
         labels.append(f"[a{k}]")
         k += 1
-    fc = ";".join(parts) + f";{''.join(labels)}amix=inputs={len(labels)}:duration=longest:normalize=0,asplit=2[dialogue][key];"
+    fc = ";".join(parts) + f";{''.join(labels)}amix=inputs={len(labels)}:duration=longest:normalize=0,apad=whole_dur={total:.3f},asplit=2[dialogue][key];"
     fc += ("[1:a]volume=1.15[score];[score][key]sidechaincompress=threshold=0.075:ratio=2:attack=15:release=230[bed];"
            "[dialogue][bed]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.9:level=false:latency=true[a]")
     run(["ffmpeg", "-y"] + inputs + ["-filter_complex", fc, "-map", "0:v", "-map", "[a]",
