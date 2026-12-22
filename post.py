@@ -404,7 +404,29 @@ def ig_publish(container_id):
                       data={"creation_id": container_id, "access_token": IG_TOKEN}, timeout=90)
     print("IG publish:", p.status_code)
     p.raise_for_status()
-    return p.json().get("id")
+    media_id = p.json().get("id")
+    if not media_id:
+        raise RuntimeError("Instagram returned no media ID. Check the account before retrying.")
+    return media_id
+
+
+def report_permalink(media_id):
+    """Never retry publication when the subsequent read is delayed."""
+    for delay in (0, 4, 10):
+        time.sleep(delay)
+        try:
+            result = requests.get(f"{IG_BASE}/{media_id}", headers=ig_headers(),
+                                  params={"fields": "id,permalink"}, timeout=15)
+            result.raise_for_status()
+            data = result.json()
+            link = data.get("permalink") or ""
+            if data.get("id") == media_id and re.fullmatch(
+                    r"https://(?:www[.])?instagram[.]com/(?:reel|p)/[A-Za-z0-9_-]+/?", link):
+                print(f"::notice::Instagram published {link}")
+                return
+        except (requests.RequestException, ValueError):
+            continue
+    print("::notice::Instagram accepted the post. Permalink not available yet.")
 
 
 def post_reel(video_path, caption):
@@ -478,6 +500,7 @@ def main():
     media_id = post_reel(media, caption) if fmt == "reel" else post_carousel(media, caption)
     history.append(key)
     save_history(history)
+    report_permalink(media_id)
     notify(f"Posted {fmt} to Instagram: {key} (id {media_id})")
     print("Posted successfully")
 
