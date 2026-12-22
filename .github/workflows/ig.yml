@@ -8,15 +8,20 @@ on:
         type: choice
         default: auto
         options: [auto, reel, carousel]
+      lesson_style:
+        description: "Lesson style for educational posts"
+        type: choice
+        default: auto
+        options: [auto, story, translation, mistake, interview, quiz, office, phone, confidence, campus, travel]
       post_type:
-        description: "Post type (auto = every 3rd post sells an ebook)"
+        description: "Post type (promos require ENABLE_PROMOS=true)"
         type: choice
         default: auto
         options: [auto, promo, value]
       dry_run:
         description: "Dry run (build files, do not publish)"
         type: boolean
-        default: false
+        default: true
   # Automatic posting (GitHub uses UTC time):
   schedule:
     - cron: "30 3 * * *"    # 09:00 IST -> reel
@@ -87,7 +92,10 @@ jobs:
           fi
 
       - name: Install Python packages
-        run: pip install requests pillow edge-tts gTTS
+        run: pip install -r requirements.txt
+
+      - name: Check lesson and rendering contracts
+        run: python -m unittest
 
       - name: Find the script
         id: find
@@ -116,7 +124,9 @@ jobs:
           CLOUDINARY_PRESET: ${{ secrets.CLOUDINARY_PRESET }}
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
-          POST_FORMAT: ${{ inputs.post_format || 'auto' }}
+          ENABLE_PROMOS: ${{ vars.ENABLE_PROMOS }}
+          LESSON_STYLE: ${{ inputs.lesson_style || 'auto' }}
+          POST_FORMAT: ${{ inputs.post_format || (github.event.schedule == '30 3 * * *' && 'reel' || 'carousel') }}
           POST_TYPE: ${{ inputs.post_type || 'auto' }}
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
           # Optional: set these under Settings > Secrets and variables > Actions > Variables
