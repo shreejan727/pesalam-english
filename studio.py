@@ -310,6 +310,96 @@ def creator_card(im, data, seg, elapsed, t, total):
     return im
 
 
+VISUALS = ("warm-canvas", "clean-tech", "chalk-talk", "software-walkthrough",
+           "pop-info", "data-story", "creator-motion-graphics")
+# Start a new cycle after the last creator pilot. Only published reels advance it.
+PILOT = "reel|quiz|@Cafe|Go or went?|Did you go?"
+
+
+def next_visual(history):
+    start = history.index(PILOT)+1 if PILOT in history else 0
+    return VISUALS[sum(k.startswith("reel|") for k in history[start:]) % len(VISUALS)]
+
+
+THEMES = {
+    "warm-canvas": ("#f6e7d3","#fffaf1","#382116","#a43f22"),
+    "clean-tech": ("#dfeefa","#ffffff","#102752","#1552ce"),
+    "chalk-talk": ("#103c34","#17463d","#ffffe7","#ffe390"),
+    "software-walkthrough": ("#192037","#292e49","#ffffff","#99e8ff"),
+    "pop-info": ("#ff805f","#fff5d3","#221647","#773497"),
+    "data-story": ("#080f20","#121d33","#efffff","#49e7be"),
+}
+
+
+def themed(im, data, seg, t, total, name):
+    bg, card, ink, accent = THEMES[name]
+    kind = seg["kind"]
+    dt = t-seg["start"]
+    ease = 1-max(0,1-dt/.38)**3
+    d = ImageDraw.Draw(im)
+    d.rectangle((0,984,1080,1920),bg)
+    y = 1080+int(85*(1-ease))
+    box = (65,y,971,y+587)
+    if name == "warm-canvas":
+        d.rectangle((81,y+16,987,y+603),"#dac3a6")
+        d.rectangle(box,card)
+        d.rectangle((67,y,80,y+587),accent)
+        d.line((130,y+586,130+765*ease,y+586),accent,4)
+    elif name == "clean-tech":
+        d.rounded_rectangle(box,55,card)
+        for i in range(5):
+            x = 120+i*162
+            d.rounded_rectangle((x,y+32,x+145,y+43),5,accent if i<5*t/total else bg)
+    elif name == "chalk-talk":
+        d.rectangle(box,card,"#c0d5bd",4)
+        for j in range(3):
+            d.line([(156+i*7,y+573+3*sin(i*.3+j)+j*3) for i in range(2+int(99*ease))],accent,3)
+        d.rounded_rectangle((749,y+559,876,y+578),6,ink)
+    elif name == "software-walkthrough":
+        d.rounded_rectangle(box,24,card)
+        for i,c in enumerate(("#ff746d",SUN,MINT)):
+            x = 103+i*35
+            d.ellipse((x,y+28,x+19,y+47),c)
+        d.line((65,y+78,971,y+78),accent,2)
+        x = 894-100*ease
+        d.polygon([(x,y+515),(x+12,y+582),(x+28,y+558),(x+61,y+550)],accent)
+    elif name == "pop-info":
+        d.rounded_rectangle((80,y+17,986,y+604),72,ink)
+        d.rounded_rectangle(box,72,card,ink,9)
+        x = 300 if seg.get("who")=="A" else 730
+        d.polygon([(x-88,y+10),(x,y-119),(x+50,y+10)],card)
+        for i in range(3):
+            d.line((850,y+50+i*23,850+60*ease,y+21+i*43),accent,9)
+    else:
+        d.rounded_rectangle(box,24,card)
+        for i in range(30):
+            x = 108+i*27
+            h = 18+int(48*abs(sin(i*.48)))
+            d.rectangle((x,y+91-h,x+16,y+91),accent if i<30*t/total else "#33425e")
+    title = data["scene"].upper()
+    if name == "data-story":
+        title += f"   /   {round(100*t/total)}%"
+    label(d,title,y+132,34,accent,68,765,x=518)
+    if kind=="question":
+        options = seg.get("choices")
+        if options:
+            for i,opt in enumerate(options):
+                label(d,"AB"[i]+"   "+opt,y+245+i*153,54,ink,145,783,x=518)
+        else:
+            label(d,data["tamil"],y+315,57,ink,265,780,tamil=True,x=518)
+        label(d,f"Your turn   {max(1,3-int(dt))}",y+534,41,accent,x=518)
+    else:
+        text = seg["text"]
+        sub = seg.get("tip") or {"hook":seg.get("cue"),"phrase":data["tamil"],
+              "answer":data["meaning"],"line":{"A":"Ravi","B":"Priya"}.get(seg.get("who"))}.get(kind)
+        active = sum(v<=dt-.08 for v in seg["marks"])-1
+        label(d,text,y+293,73,ink,245,788,active=active,x=518)
+        if sub:
+            label(d,sub,y+493,42,accent,144,763,tamil=any("஀"<=c<="௿" for c in sub),x=518)
+    label(d,"@pesalam.english",1810,32,ink)
+    return im
+
+
 def frame(data, seg, t, total, mode):
     elapsed = t-seg["start"]
     env = seg.get("env", [])
@@ -318,6 +408,8 @@ def frame(data, seg, t, total, mode):
     who = seg.get("who") if seg["kind"]=="line" else None
     im = scene(data["scene"],mode,t,who,elapsed,level,seg.get("close", False))
     d = ImageDraw.Draw(im)
+    if data.get("visual") in THEMES:
+        return themed(im,data,seg,t,total,data["visual"])
     if seg["kind"] in ("hook","phrase"):
         return creator_card(im,data,seg,elapsed,t,total)
     d.rounded_rectangle((273,112,807,207),45,INK)

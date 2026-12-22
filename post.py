@@ -538,6 +538,9 @@ def main():
             style = "story"
             data, key = reserve.take(history, fmt)
     print("Lesson:", key)
+    if fmt == "reel":
+        data["visual"] = studio.next_visual(history)
+        print("::notice::Reel style " + data["visual"])
     media = (build_story_reel(data, style, cta) if fmt=="reel" else
              studio.carousel(data, style, cta or "Save this for practice", random.randrange(3)))
     caption = "\n\n".join(filter(None,[data["caption"],cta," ".join(data["hashtags"])]))
