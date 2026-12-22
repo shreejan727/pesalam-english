@@ -133,6 +133,13 @@ def gemini_json(prompt):
                 return data[0] if isinstance(data, list) else data
             except (RuntimeError, requests.exceptions.RequestException, KeyError, IndexError, ValueError) as e:
                 last_err = e
+                status = getattr(getattr(e, "response", None), "status_code", None)
+                if isinstance(e, RuntimeError) and str(e).startswith("HTTP "):
+                    status = str(e).split()[1]
+                if attempt == 1 and os.getenv("GITHUB_ACTIONS"):
+                    print(f"::warning::Gemini request failed ({status or type(e).__name__})")
+                if attempt == attempts:
+                    break
                 wait = 6 * attempt
                 print(f"Gemini {model} attempt {attempt}/{attempts} failed: {e} | waiting {wait}s")
                 time.sleep(wait)
@@ -459,5 +466,11 @@ if __name__ == "__main__":
     try:
         main()
     except Exception as e:
+        if os.getenv("GITHUB_ACTIONS"):
+            stages = ("Gemini failed", "Neural speech unavailable", "Reel encoding failed",
+                      "Instagram processing failed", "Need GEMINI_API_KEY", "command failed",
+                      "Text too long", "Install a Pillow wheel")
+            reason = next((stage for stage in stages if str(e).startswith(stage)), type(e).__name__)
+            print(f"::error::Poster stopped - {reason}")
         notify(f"Instagram auto-post FAILED: {str(e)[:300]}")
         raise
