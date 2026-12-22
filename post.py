@@ -1,6 +1,8 @@
 import os, json, time, random, asyncio, subprocess, math, re, array, datetime
 import requests
 import lessons
+import planner
+import reserve
 import studio
 
 GEMINI_KEY = os.getenv("GEMINI_API_KEY")
@@ -435,17 +437,35 @@ def pick_format():
 def main():
     history = load_history()
     fmt = pick_format()
-    if not GEMINI_KEY or (not DRY_RUN and not IG_TOKEN):
-        raise RuntimeError("Need GEMINI_API_KEY and, for publishing, IG_TOKEN")
+    if not DRY_RUN and not IG_TOKEN:
+        raise RuntimeError("Need IG_TOKEN to publish")
     promo = promotion(history)
-    style = lessons.choose(history, fmt, os.getenv("LESSON_STYLE") or "auto")
+    requested = os.getenv("LESSON_STYLE") or "auto"
+    style = lessons.choose(history, fmt, requested)
+    area, place = "", None
     if promo:
         style = "interview" if promo["name"]=="interview" else "story"
-    cta = f'Comment {promo["keyword"]} for the guide.' if promo else ""
-    area = ""
-    if promo:
         area = f"{promo['level']}. Teach one example on this topic: {promo['desc']}"
-    data, key = lessons.generate(gemini_json, history, fmt, style, area)
+    elif requested == "auto":
+        topic = planner.current(history, fmt)
+        if topic:
+            _, style, place, area = topic
+    cta = f'Comment {promo["keyword"]} for the guide.' if promo else ""
+    zen = planner.zen_model()
+    for model in (zen, gemini_json if GEMINI_KEY else None):
+        if model is None:
+            continue
+        try:
+            data, key = lessons.generate(model, history, fmt, style, area, place)
+            break
+        except (RuntimeError, ValueError, requests.RequestException, KeyError, IndexError, TypeError) as exc:
+            print(f"Lesson provider failed: {type(exc).__name__}")
+    else:
+        if promo or requested not in ("auto", "story"):
+            raise RuntimeError("No valid lesson for requested style")
+        print("::notice::Using a validated reserve lesson")
+        style = "story"
+        data, key = reserve.take(history, fmt)
     print("Lesson:", key)
     media = (build_story_reel(data, style, cta) if fmt=="reel" else
              studio.carousel(data, style, cta or "Save this for practice", random.randrange(3)))

@@ -2,6 +2,7 @@
 import re
 import json
 import locations
+import os
 from difflib import SequenceMatcher
 
 STYLES = {
@@ -94,8 +95,8 @@ def validate(data, fmt, style, history):
     return "|".join([fmt, style, "@"+data["scene"], *keys])
 
 
-def generate(model, history, fmt, style, area):
-    place = locations.pick(history, fmt, style)
+def generate(model, history, fmt, style, area, place=None):
+    place = place or locations.pick(history, fmt, style)
     task = """Use top-level phrase, tamil, meaning, and dialogue. Dialogue is exactly four
 short turns alternating Ravi and Priya, starting with Ravi. Format each as
 {"speaker":"A" or "B","text":"max 9 English words"}. Use the exact phrase aloud.
@@ -117,6 +118,7 @@ Build one practical sequence with five steps. Adapt the style to a swipe lesson.
         template.update(item, dialogue=[dict(speaker=x, text="...") for x in "ABAB"])
     else:
         template["items"] = [dict(item, example="...") for _ in range(5)]
+    recent = [row for row in history if not row.upper().startswith("PROMO:")][-45:]
     prompt = f"""Teach Tamil-speaking beginners spoken English. Style: {STYLES[style]}
 Required setting: {place}. {locations.BRIEFS[place]}
 Anchor the hook and dialogue or examples to a specific object or task here.
@@ -128,7 +130,7 @@ answer spoilers or clickbait. scene: exactly "{place}". caption: brief practice 
 phrase: natural correct English, max 8 words. tamil: idiomatic translation in Tamil script
 (max 9 words). meaning: simple English explanation, max 12 words.
 {task} {extra}
-Avoid these recent hooks and phrases: {history[-45:]}
+Avoid these recent hooks and phrases: {recent}
 Use this exact JSON structure. Keep scene and speaker values. Replace all placeholders.
 {json.dumps(template)}
 Use the exact English phrase in a spoken turn or its example. Tamil script only for tamil.
@@ -138,13 +140,21 @@ Use short hashtags with no spaces. Keep the hook distinct from the phrase."""
         try:
             if not isinstance(data, dict) or data.get("scene") != place:
                 raise ValueError(f'Set scene to exactly "{place}" and use that setting throughout')
+            # Only normalize known aliases. Never reorder or relabel a wrong turn.
+            if fmt == "reel" and isinstance(data.get("dialogue"), list):
+                for line in data["dialogue"]:
+                    if isinstance(line, dict):
+                        who = str(line.get("speaker", "")).strip().upper()
+                        line["speaker"] = {"RAVI":"A", "PRIYA":"B"}.get(who, who)
             return data, validate(data, fmt, style, history)
         except ValueError as error:
-            import os
-            if os.getenv("GITHUB_ACTIONS"):
+            if os.getenv("POSTER_DIAGNOSTICS"):
                 category = str(error).split()[0] if str(error) else "invalid"
                 if re.fullmatch("[a-zA-Z]+", category):
                     print(f"::warning::Lesson validation failed - {category}")
             if attempt == 2:
                 raise
-            prompt += f"\nRetry with a fresh example. Previous issue: {error}"
+            reason = str(error)
+            if reason == "promotion":
+                reason = "Write only the lesson. Omit sales, resources, links and contact requests from every field."
+            prompt += f"\nRetry with a fresh example. Previous issue: {reason}"
