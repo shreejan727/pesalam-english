@@ -56,7 +56,7 @@ def current(history, fmt):
     except (requests.RequestException, ET.ParseError, ValueError):
         print("::notice::India Trends unavailable. Using lesson rotation.")
         return None
-    if os.getenv("GITHUB_ACTIONS"):
+    if os.getenv("POSTER_DIAGNOSTICS"):
         print("::notice::India Trends checked - " + (topic[0] if topic else "rotation"))
     return topic
 
@@ -71,7 +71,7 @@ def catalog():
     ids = {row["id"] for row in response.json()["data"] if isinstance(row.get("id"), str)}
     exact = TARGET in ids
     free = sorted(x for x in ids if re.fullmatch(r"deepseek-[a-z0-9.-]+-free", x, re.I))
-    if os.getenv("GITHUB_ACTIONS"):
+    if os.getenv("POSTER_DIAGNOSTICS"):
         print(f"::notice::Zen catalog exact ID listed={exact}. DeepSeek free IDs: {', '.join(free) or 'none'}")
     return free
 
