@@ -31,7 +31,7 @@ the translation, spoken delivery, spelling and slide readability before launch.
 ## GitHub Actions
 
 Manual runs default to dry run. Select reel or carousel and a lesson style,
-then inspect the generated-media artifact. Scheduled runs **publish** at
+then download and unzip `reel-video-mp4` for the video or `carousel-slides-jpg` for images. Scheduled runs **publish** at
 09:00 and 18:00 IST using the existing Instagram and media hosting setup.
 The workflow needs repository write access to record successful publications.
 The ten styles rotate independently per format. The reel rotation starts with

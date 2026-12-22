@@ -150,11 +150,11 @@ jobs:
         if: ${{ inputs.dry_run }}
         uses: actions/upload-artifact@v4
         with:
-          name: generated-media
+          name: ${{ hashFiles('reel.mp4') != '' && 'reel-video-mp4' || 'carousel-slides-jpg' }}
           path: |
             reel.mp4
             slide*.jpg
-          if-no-files-found: warn
+          if-no-files-found: error
 
       - name: Save post history
         if: ${{ !inputs.dry_run && success() }}
