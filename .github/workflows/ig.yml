@@ -35,7 +35,36 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  writer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    permissions:
+      contents: read
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Run keyless OpenCode writer
+        id: plan
+        continue-on-error: true
+        env:
+          LESSON_STYLE: ${{ inputs.lesson_style || 'auto' }}
+          POST_FORMAT: ${{ inputs.post_format || (github.event.schedule == '30 3 * * *' && 'reel' || 'carousel') }}
+          TREND_TOPICS: ${{ vars.TREND_TOPICS || 'true' }}
+          POSTER_DIAGNOSTICS: "true"
+        run: |
+          python -m pip install requests
+          npm install --prefix "$RUNNER_TEMP/cli" --no-audit --no-fund opencode-ai@1.19.6
+          export PATH="$RUNNER_TEMP/cli/node_modules/.bin:$PATH"
+          python agent_writer.py
+
   post:
+    needs: writer
     runs-on: ubuntu-24.04
     # Rendering + uploading + Instagram's container wait loops can take ~25 min
     # for a carousel, so keep enough headroom above the steps' own timeouts.
@@ -117,12 +146,13 @@ jobs:
 
       - name: Run poster
         env:
+          WRITER_PLAN: ${{ needs.writer.outputs.plan }}
           POSTER_DIAGNOSTICS: "true"
           TREND_TOPICS: ${{ vars.TREND_TOPICS || 'true' }}
-          CHECK_ZEN: ${{ inputs.dry_run && 'true' || 'false' }}
-          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          CHECK_ZEN: "false"
+          DEEPSEEK_API_KEY: ${{ !inputs.dry_run && secrets.DEEPSEEK_API_KEY || '' }}
           DEEPSEEK_MODEL: ${{ vars.DEEPSEEK_MODEL }}
-          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          OPENCODE_API_KEY: ${{ !inputs.dry_run && secrets.OPENCODE_API_KEY || '' }}
           ZEN_MODEL: ${{ vars.ZEN_MODEL || 'deepseek-v4.1-flash-free' }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           IG_TOKEN: ${{ secrets.IG_TOKEN }}

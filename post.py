@@ -1,6 +1,7 @@
 import os, json, time, random, asyncio, subprocess, math, re, array, datetime
 import requests
 import lessons
+import agent_writer
 import planner
 import reserve
 import studio
@@ -497,34 +498,44 @@ def main():
     requested = os.getenv("LESSON_STYLE") or "auto"
     style = lessons.choose(history, fmt, requested)
     area, place = "", None
+    plan = None
+    if not promo and os.getenv("WRITER_PLAN"):
+        try:
+            plan = agent_writer.unpack(os.environ["WRITER_PLAN"], history, fmt, requested)
+        except (ValueError, TypeError, KeyError, AttributeError):
+            print("::notice::Plan rejected on recheck")
     if promo:
         style = "interview" if promo["name"]=="interview" else "story"
         area = f"{promo['level']}. Teach one example on this topic: {promo['desc']}"
-    elif requested == "auto":
+    elif not plan and requested == "auto":
         topic = planner.current(history, fmt)
         if topic:
             _, style, place, area = topic
     cta = f'Comment {promo["keyword"]} for the guide.' if promo else ""
-    providers = [("DeepSeek", planner.deepseek_model()), ("OpenCode Zen", planner.zen_model()),
-                 ("Gemini", gemini_json if GEMINI_KEY else None)]
-    if os.getenv("POSTER_DIAGNOSTICS"):
-        print("::notice::Configured writers - " + ", ".join(name for name, fn in providers if fn))
-    for provider, model in providers:
-        if model is None:
-            continue
-        try:
-            data, key = lessons.generate(model, history, fmt, style, area, place)
-            if os.getenv("POSTER_DIAGNOSTICS"):
-                print(f"::notice::Validated lesson by {provider}")
-            break
-        except (RuntimeError, ValueError, requests.RequestException, KeyError, IndexError, TypeError) as exc:
-            print(f"{provider} failed: {type(exc).__name__}")
+    if plan:
+        style, data, key = plan
+        print("::notice::Rendering validated OpenCode CLI DeepSeek lesson")
     else:
-        if promo or requested not in ("auto", "story"):
-            raise RuntimeError("No valid lesson for requested style")
-        print("::notice::Using a validated reserve lesson")
-        style = "story"
-        data, key = reserve.take(history, fmt)
+        providers = [("DeepSeek", planner.deepseek_model()), ("OpenCode Zen", planner.zen_model()),
+                     ("Gemini", gemini_json if GEMINI_KEY else None)]
+        if os.getenv("POSTER_DIAGNOSTICS"):
+            print("::notice::Configured writers - " + ", ".join(name for name, fn in providers if fn))
+        for provider, model in providers:
+            if model is None:
+                continue
+            try:
+                data, key = lessons.generate(model, history, fmt, style, area, place)
+                if os.getenv("POSTER_DIAGNOSTICS"):
+                    print(f"::notice::Validated lesson by {provider}")
+                break
+            except (RuntimeError, ValueError, requests.RequestException, KeyError, IndexError, TypeError) as exc:
+                print(f"{provider} failed: {type(exc).__name__}")
+        else:
+            if promo or requested not in ("auto", "story"):
+                raise RuntimeError("No valid lesson for requested style")
+            print("::notice::Using a validated reserve lesson")
+            style = "story"
+            data, key = reserve.take(history, fmt)
     print("Lesson:", key)
     media = (build_story_reel(data, style, cta) if fmt=="reel" else
              studio.carousel(data, style, cta or "Save this for practice", random.randrange(3)))
