@@ -93,3 +93,23 @@ of four reviewed stories or two carousels if providers are unavailable or
 return invalid content. These are finite and never reused while their hooks
 remain in used.json. Other manual styles and promotions fail closed. Voice
 failures still stop the reel. Only successful live posts update history.
+
+## Portrait editor preview
+
+The creator-preview branch adapts the uploaded AI Video Editor's Creator Motion
+Graphics guidance to 1080×1920. It uses the script, speech timestamps and frame
+timeline already available in the renderer. It does not execute the landscape
+renderer or transcribe synthetic lines with Whisper. Hooks and practice phrases
+get timed typography, marker strokes and restrained impact sounds. The final
+mix targets -14 LUFS with a -1.5 dBTP ceiling. Dry-run speech uses Andrew and
+Ava with alternate conversational voices. Set VOICE_ENGINE=conversation for
+scheduled runs to use that same pair.
+
+A direct DeepSeek account can be connected by setting the GitHub Actions
+secret DEEPSEEK_API_KEY. DEEPSEEK_MODEL defaults to deepseek-v4-flash.
+Check your account's model access and rates before enabling. The official API
+is separate from the free-ID Zen adapter. Adding a direct key opts into sending
+lesson prompts and recent public lesson history to that API first. On failure
+the workflow tries configured Zen, Gemini and then eligible reserve lessons.
+The Actions notices identify the successful writer without logging the key.
+For a preview select this branch, reel, story, value and keep dry run checked.
