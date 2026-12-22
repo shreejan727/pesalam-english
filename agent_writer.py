@@ -40,6 +40,8 @@ def unpack(encoded, history, fmt, requested):
         raise ValueError("Unexpected lesson style")
     if data["scene"] not in locations.POOLS.get(style, locations.GENERAL):
         raise ValueError("Unexpected scene")
+    if data.get("shot", "reaction") not in ("reaction", "payoff", "opening"):
+        raise ValueError("Unexpected shot")
     return style, data, lessons.validate(data, fmt, style, history)
 
 
@@ -62,14 +64,26 @@ def plan():
                    "model": MODEL, "small_model": MODEL})}
 
         def run(*args):
-            return subprocess.run(["opencode", *args], cwd=tmp, env=env, timeout=85,
+            return subprocess.run(["opencode", *args], cwd=tmp, env=env, timeout=45 if args[0]=="models" else 190,
                                   capture_output=True, text=True, check=True).stdout
 
         if MODEL not in run("models", "opencode").splitlines():
             print("::notice::Free DeepSeek CLI model not listed. Using fallback.")
             return
 
+        print("::notice::Free DeepSeek present in OpenCode model list")
+        attempts = 0
+
         def write(prompt):
+            nonlocal attempts
+            attempts += 1
+            if attempts > 2:
+                raise RuntimeError("Agent retry limit")
+            if fmt == "reel":
+                prompt += ("\nAdd a shot field with one of: reaction (close on turns 2 and 3), "
+                           "payoff (close on turn 4), or opening (close on turn 1). "
+                           "Select the cut that best supports the punchline.")
+
             return answer(run("run", "--model", MODEL, "--format", "json",
                               "Respond with only the lesson JSON. Do not use tools. " + prompt))
 
@@ -84,5 +98,7 @@ def plan():
 if __name__ == "__main__":
     try:
         plan()
+    except subprocess.TimeoutExpired as exc:
+        print(f"::notice::OpenCode {exc.cmd[1]} timed out. Using fallback.")
     except (RuntimeError, ValueError, TypeError, KeyError, OSError, subprocess.SubprocessError) as exc:
         print(f"::notice::OpenCode CLI unavailable ({type(exc).__name__}). Using fallback.")

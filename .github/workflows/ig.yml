@@ -37,7 +37,7 @@ concurrency:
 jobs:
   writer:
     runs-on: ubuntu-24.04
-    timeout-minutes: 7
+    timeout-minutes: 10
     permissions:
       contents: read
     outputs:
@@ -65,6 +65,7 @@ jobs:
 
   post:
     needs: writer
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     # Rendering + uploading + Instagram's container wait loops can take ~25 min
     # for a carousel, so keep enough headroom above the steps' own timeouts.

@@ -344,7 +344,8 @@ def render_story(data, style, cta, out, expressive):
         if "choices" in question:
             answer = "AB"[question["choices"].index(data["phrase"])]
             say(data["phrase"],"B","answer",answer=answer)
-    shots = random.choice(((1,2), (0,3), (2,), (1,3)))
+    shots = {"reaction": (1,2), "payoff": (3,), "opening": (0,)}.get(
+        str(data.get("shot")), random.choice(((1,2), (0,3), (2,), (1,3))))
     for index, line in enumerate(data["dialogue"]):
         say(line["text"],line["speaker"],"line",
             close=index in shots, tip=data["meaning"] if index == 3 else "")
