@@ -351,14 +351,14 @@ def host_file(path, kind):
         with open(path, "rb") as f:
             r = requests.post(f"https://api.cloudinary.com/v1_1/{CLOUD}/{kind}/upload",
                               data={"upload_preset": PRESET}, files={"file": f}, timeout=300)
-        print("Cloudinary:", r.status_code, r.text[:200])
+        print("Cloudinary:", r.status_code)
         r.raise_for_status()
         return r.json()["secure_url"]
     print("Cloudinary not configured, trying catbox.moe")
     with open(path, "rb") as f:
         r = requests.post("https://catbox.moe/user/api.php", data={"reqtype": "fileupload"},
                           files={"fileToUpload": f}, timeout=300)
-    print("Catbox:", r.status_code, r.text[:200])
+    print("Catbox:", r.status_code)
     r.raise_for_status()
     return r.text.strip()
 
@@ -370,7 +370,7 @@ def ig_headers():
 def ig_create(data):
     data = dict(data, access_token=IG_TOKEN)
     r = requests.post(f"{IG_BASE}/{IG_ID}/media", headers=ig_headers(), data=data, timeout=90)
-    print("IG create:", r.status_code, r.text[:300])
+    print("IG create:", r.status_code)
     r.raise_for_status()
     return r.json()["id"]
 
@@ -378,21 +378,22 @@ def ig_create(data):
 def ig_wait(container_id, tries=36, delay=10):
     for _ in range(tries):
         time.sleep(delay)
-        s = requests.get(f"{IG_BASE}/{container_id}", headers=ig_headers(),
-                         params={"fields": "status_code,status", "access_token": IG_TOKEN}, timeout=60).json()
-        print("IG status:", s)
-        code = s.get("status_code")
+        response = requests.get(f"{IG_BASE}/{container_id}", headers=ig_headers(),
+                                params={"fields": "status_code"}, timeout=60)
+        response.raise_for_status()
+        code = response.json().get("status_code")
+        print("IG status:", code)
         if code == "FINISHED":
             return
         if code in ("ERROR", "EXPIRED"):
-            raise RuntimeError(f"Instagram processing failed: {s}")
+            raise RuntimeError(f"Instagram processing failed: {code}")
     raise RuntimeError("Instagram processing timed out")
 
 
 def ig_publish(container_id):
     p = requests.post(f"{IG_BASE}/{IG_ID}/media_publish", headers=ig_headers(),
                       data={"creation_id": container_id, "access_token": IG_TOKEN}, timeout=90)
-    print("IG publish:", p.status_code, p.text[:300])
+    print("IG publish:", p.status_code)
     p.raise_for_status()
     return p.json().get("id")
 
