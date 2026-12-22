@@ -121,7 +121,7 @@ jobs:
           TREND_TOPICS: ${{ vars.TREND_TOPICS || 'true' }}
           CHECK_ZEN: ${{ inputs.dry_run && 'true' || 'false' }}
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
-          ZEN_MODEL: ${{ vars.ZEN_MODEL }}
+          ZEN_MODEL: ${{ vars.ZEN_MODEL || 'deepseek-v4.1-flash-free' }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           IG_TOKEN: ${{ secrets.IG_TOKEN }}
           IG_USER_ID: ${{ secrets.IG_USER_ID }}

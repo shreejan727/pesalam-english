@@ -81,8 +81,8 @@ usual rotation runs when there is no match. Set the Actions variable
 
 Gemini remains the default. A manual dry run also checks the public OpenCode
 Zen model catalog when accessible. To opt in, set the Actions secret
-`OPENCODE_API_KEY` and variable `ZEN_MODEL` to a verified listed DeepSeek
-ID ending in -free. Check the provider's current terms, pricing and data
+`OPENCODE_API_KEY`. The workflow defaults to `deepseek-v4.1-flash-free`.
+Override with `ZEN_MODEL` only for a verified listed DeepSeek ID ending in -free. Check the provider's current terms, pricing and data
 policy first. This sends the lesson prompt and recent public lesson history
 to Zen. The adapter uses the Zen chat completions endpoint and skips missing
 or unlisted models. No paid Zen ID is selected automatically. Gemini remains
