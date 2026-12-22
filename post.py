@@ -4,6 +4,8 @@ import lessons
 import planner
 import reserve
 import studio
+import soundtrack
+import base64
 
 GEMINI_KEY = os.getenv("GEMINI_API_KEY")
 IG_TOKEN = os.getenv("IG_TOKEN")
@@ -256,7 +258,46 @@ def envelope(path):
     return sm
 
 
+def expressive_line(text, path, who, kind):
+    voice = "Puck" if who=="A" else "Aoede"
+    mood = {"hook":"Sound curious, like sharing a surprising detail.",
+            "answer":"Give a short, friendly answer.",
+            "phrase":"Speak just a little slower, with a relaxed smile."}.get(
+                kind, "React to your friend naturally. Use everyday rhythm and connected speech.")
+    prompt = ("Speak only the line after the colon, in conversational Indian English. "
+              "You are a young adult from Chennai talking to a close friend. "
+              "Avoid announcer or classroom delivery. " + mood + "\nLine: " + text)
+    response = requests.post(
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent",
+        headers={"x-goog-api-key": GEMINI_KEY}, timeout=35,
+        json={"contents":[{"parts":[{"text":prompt}]}],
+              "generationConfig":{"responseModalities":["AUDIO"],"speechConfig":{
+                  "voiceConfig":{"prebuiltVoiceConfig":{"voiceName":voice}}}}})
+    response.raise_for_status()
+    block = response.json()["candidates"][0]["content"]["parts"][0]["inlineData"]
+    raw = base64.b64decode(block["data"],validate=True)
+    if not block["mimeType"].lower().startswith("audio/l16") or not 9600 < len(raw) < 480000:
+        raise ValueError("Unexpected speech format or duration")
+    subprocess.run(["ffmpeg","-y","-v","error","-f","s16le","-ar","24000","-ac","1","-i","-",
+                    "-af","silenceremove=start_periods=1:start_threshold=-48dB:start_silence=0.06",
+                    "-b:a","128k",path],input=raw,check=True)
+    return []
+
+
 def build_story_reel(data, style, cta="", out="reel.mp4"):
+    expressive = bool(GEMINI_KEY and os.getenv("VOICE_ENGINE")=="gemini")
+    try:
+        return render_story(data, style, cta, out, expressive)
+    except SpeechUnavailable:
+        print("::notice::Expressive speech unavailable. Rebuilding every line with Edge.")
+        return render_story(data, style, cta, out, False)
+
+
+class SpeechUnavailable(Exception):
+    pass
+
+
+def render_story(data, style, cta, out, expressive):
     tl, voices, cast = [], [], {}
     cur = 0.
     mode = random.randrange(3)
@@ -264,7 +305,13 @@ def build_story_reel(data, style, cta="", out="reel.mp4"):
     def say(text, who, kind, **extra):
         nonlocal cur
         path = f"voice{len(voices)}.mp3"
-        marks = tts(text, path, who, *speak(who, kind, text, data["phrase"]), cast=cast)
+        if expressive:
+            try:
+                marks = expressive_line(text,path,who,kind)
+            except (requests.RequestException, ValueError, KeyError, IndexError, TypeError, subprocess.CalledProcessError) as exc:
+                raise SpeechUnavailable from exc
+        else:
+            marks = tts(text, path, who, *speak(who, kind, text, data["phrase"]), cast=cast)
         normalize_audio(path)
         dur = media_duration(path)
         env = envelope(path)
@@ -297,6 +344,7 @@ def build_story_reel(data, style, cta="", out="reel.mp4"):
     say(data["phrase"],"B","phrase")
     if cta:
         say(cta,"B","cta")
+    print("::notice::Speech engine " + ("Gemini" if expressive else "standard"))
     total = cur
     cmd = ["ffmpeg","-y","-v","error","-f","rawvideo","-pix_fmt","rgb24","-s",f"{W}x{H}",
            "-r",str(FPS),"-i","-","-c:v","libx264","-preset","veryfast","-crf","19",
@@ -309,10 +357,7 @@ def build_story_reel(data, style, cta="", out="reel.mp4"):
     if proc.returncode:
         raise RuntimeError("Reel encoding failed")
 
-    # ----- audio: two voices + soft pop for each bubble + quiet music pad -----
-    run(["ffmpeg", "-y", "-f", "lavfi", "-i", "sine=frequency=880:duration=0.12:sample_rate=44100",
-         "-af", "afade=t=out:st=0.02:d=0.1,volume=0.8,aformat=channel_layouts=stereo", "pop.wav"])
-    pad = make_pad(total + 0.5)
+    pad = soundtrack.score(total,tl,mode)
     inputs = ["-i", "silent.mp4", "-i", pad]
     parts, labels = [], []
     k = 2
@@ -321,36 +366,13 @@ def build_story_reel(data, style, cta="", out="reel.mp4"):
         parts.append(f"[{k}:a]adelay={int(vs * 1000)}:all=1[a{k}]")
         labels.append(f"[a{k}]")
         k += 1
-    for s in tl:
-        offsets = {"question":(0,1,2), "line":(0,), "answer":(0,.12), "phrase":(0,.15)}
-        for offset in offsets.get(s["kind"],()):
-            inputs += ["-i", "pop.wav"]
-            parts.append(f"[{k}:a]adelay={int((s['pop']+offset)*1000)}:all=1,volume=0.3[a{k}]")
-            labels.append(f"[a{k}]")
-            k += 1
-    parts.append("[1:a]volume=0.075[pad]")
-    labels.append("[pad]")
-    fc = ";".join(parts) + f";{''.join(labels)}amix=inputs={len(labels)}:duration=longest:normalize=0[a]"
+    fc = ";".join(parts) + f";{''.join(labels)}amix=inputs={len(labels)}:duration=longest:normalize=0,asplit=2[dialogue][key];"
+    fc += ("[1:a]volume=1.15[score];[score][key]sidechaincompress=threshold=0.075:ratio=2:attack=15:release=230[bed];"
+           "[dialogue][bed]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.9:level=false:latency=true[a]")
     run(["ffmpeg", "-y"] + inputs + ["-filter_complex", fc, "-map", "0:v", "-map", "[a]",
          "-t", f"{total:.2f}", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-ac", "2",
          "-movflags", "+faststart", out])
     print(f"Reel: {total:.1f}s, {os.path.getsize(out) // 1024} KB")
-    return out
-
-
-def make_pad(dur, out="pad.wav"):
-    chords = [[130.81, 164.81, 196.00, 246.94], [110.00, 130.81, 164.81, 196.00],
-              [174.61, 220.00, 261.63, 329.63], [146.83, 185.00, 220.00, 277.18]]
-    notes = random.choice(chords)
-    freqs = notes + [n + 1.5 for n in notes]
-    cmd = ["ffmpeg", "-y"]
-    for f in freqs:
-        cmd += ["-f", "lavfi", "-i", f"sine=frequency={f}:duration={dur:.2f}:sample_rate=44100"]
-    ins = "".join(f"[{i}:a]" for i in range(len(freqs)))
-    fc = (f"{ins}amix=inputs={len(freqs)}:normalize=0,volume=1.2,tremolo=f=0.3:d=0.35,lowpass=f=1200,"
-          f"aecho=0.8:0.8:60|120:0.3|0.2,afade=t=in:st=0:d=1.2,afade=t=out:st={max(dur - 1.5, 0):.2f}:d=1.5,"
-          "aformat=channel_layouts=stereo[a]")
-    run(cmd + ["-filter_complex", fc, "-map", "[a]", "-t", f"{dur:.2f}", out])
     return out
 
 

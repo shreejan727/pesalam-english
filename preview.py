@@ -52,6 +52,7 @@ if __name__ == "__main__":
     lessons.validate(data,"reel",style,[])
     dest = Path(sample+".mp4").resolve()
     if "--neural" not in sys.argv:
+        post.GEMINI_KEY = None
         post.tts = offline
     with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp):
         post.build_story_reel(data,style,out=str(dest))
