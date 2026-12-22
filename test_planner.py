@@ -52,3 +52,14 @@ class PlanningTests(unittest.TestCase):
                 history.append(key)
             with self.assertRaises(RuntimeError):
                 reserve.take(history,fmt)
+
+    def test_direct_deepseek_is_separate_from_zen(self):
+        with patch.dict(os.environ, {"OPENCODE_API_KEY":"mock-zen"}, clear=True):
+            self.assertIsNone(planner.deepseek_model())
+            os.environ["DEEPSEEK_API_KEY"] = "mock-direct"
+            with patch("planner.requests.post") as call:
+                call.return_value.json.return_value = {"choices":[{"message":{"content":'{"ok":true}'}}]}
+                self.assertEqual(planner.deepseek_model()("hello"), {"ok":True})
+                self.assertEqual(call.call_args.args[0],"https://api.deepseek.com/chat/completions")
+                self.assertEqual(call.call_args.kwargs["headers"]["Authorization"],"Bearer mock-direct")
+                self.assertFalse(call.call_args.kwargs["allow_redirects"])

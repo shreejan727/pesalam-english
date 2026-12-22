@@ -100,6 +100,9 @@ def generate(model, history, fmt, style, area, place=None):
     task = """Use top-level phrase, tamil, meaning, and dialogue. Dialogue is exactly four
 short turns alternating Ravi and Priya, starting with Ravi. Format each as
 {"speaker":"A" or "B","text":"max 9 English words"}. Use the exact phrase aloud.
+Start in the middle of the action. The first spoken turn reveals a concrete
+problem. Use a helpful reply, a short reaction, then a payoff that makes sense.
+Keep the hook to 3-6 punchy words, with no greeting. Teach one reusable phrase.
 Write for the ear. Use contractions, short reactions and natural punctuation.
 Vary turn length. Avoid textbook repetition and exaggerated exclamations.
 Show the consequence in the last turn. For a quiz or translation, dialogue follows the reveal."""

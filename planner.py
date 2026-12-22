@@ -99,3 +99,31 @@ def zen_model():
         text = response.json()["choices"][0]["message"]["content"]
         return json.loads(text.strip().removeprefix("```json").removesuffix("```"))
     return generate
+
+
+def deepseek_model():
+    """Use only the official API for a direct key. Zen keys are separate."""
+    import json
+    key = os.getenv("DEEPSEEK_API_KEY")
+    if not key:
+        return None
+    model = os.getenv("DEEPSEEK_MODEL") or "deepseek-v4-flash"
+
+    def generate(prompt):
+        payload = {
+            "model": model,
+            "messages": [{"role": "system", "content": (
+                "Write original short dialogue for a Tamil-speaking audience. "
+                "Keep JSON keys and speaker IDs exactly as specified. Output JSON only.")},
+                {"role": "user", "content": prompt}],
+            "response_format": {"type": "json_object"},
+            "max_tokens": 1800,
+        }
+        if model.startswith("deepseek-v4"):
+            payload["thinking"] = {"type": "disabled"}
+        r = requests.post("https://api.deepseek.com/chat/completions",
+                          headers={"Authorization": "Bearer " + key},
+                          json=payload, timeout=(8, 55), allow_redirects=False)
+        r.raise_for_status()
+        return json.loads(r.json()["choices"][0]["message"]["content"])
+    return generate

@@ -120,6 +120,8 @@ jobs:
           POSTER_DIAGNOSTICS: "true"
           TREND_TOPICS: ${{ vars.TREND_TOPICS || 'true' }}
           CHECK_ZEN: ${{ inputs.dry_run && 'true' || 'false' }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          DEEPSEEK_MODEL: ${{ vars.DEEPSEEK_MODEL }}
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
           ZEN_MODEL: ${{ vars.ZEN_MODEL || 'deepseek-v4.1-flash-free' }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}

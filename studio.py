@@ -249,6 +249,67 @@ def scene(place, mode, t, who, elapsed, volume, close=False):
     return im
 
 
+# Portrait adaptation of the Creator Motion Graphics beats in ai-video-editor.
+NIGHT = "#101119"
+YELLOW = "#ffdf43"
+
+
+def kinetic(d, text, marks, elapsed, cy, height):
+    """Anchor each word to its final position before animating its entrance."""
+    rows, step, face = layout(text, 864, height, 108, False)
+    if len(rows)>1 and len(rows[-1])==1 and len(rows[-2])>=3:
+        pair = rows[-2][-1:] + rows[-1]
+        if face.getlength(" ".join(pair)) <= 864:
+            rows = rows[:-2] + [rows[-2][:-1], pair]
+    words = text.split()
+    accent = max(range(len(words)), key=lambda i: (len(words[i].strip(".,?!")), i))
+    y = cy - (len(rows)-1)*step/2
+    index = 0
+    for row in rows:
+        left = 518 - face.getlength(" ".join(row))/2
+        for word in row:
+            width = face.getlength(word)
+            start = marks[index] if index < len(marks) else 0
+            age = elapsed-start
+            # A faint complete line keeps the phrase readable on mute.
+            color = "#9296a7" if age < 0 else PAPER
+            jump = 0
+            if age >= 0:
+                jump = 14*(1-min(1, age/.12))**3
+                if index == accent:
+                    end = left+(width+18)*min(1,age/.15)
+                    d.polygon([(left-10,y+step*.31),(end,y+step*.25),
+                               (end,y+step*.32),(left-8,y+step*.38)],YELLOW)
+                    color = YELLOW
+            d.text((left,y+jump),word,color,face,anchor="lm")
+            left += width+face.getlength(" ")
+            index += 1
+        y += step
+
+
+def creator_card(im, data, seg, elapsed, t, total):
+    """One clean reveal per lesson. The original character scene stays above the text."""
+    hook = seg["kind"]=="hook"
+    d = ImageDraw.Draw(im)
+    split = 1080 if hook else 963
+    d.polygon([(0,split+18),(1080,split-43),(1080,1920),(0,1920)],NIGHT)
+    d.line((0,split+18,1080,split-43),YELLOW,9)
+    if hook:
+        kinetic(d,data["hook"].upper(),seg["marks"],elapsed,1280,378)
+        label(d,seg["cue"],1550,47,MINT,130,822,tamil=seg["cue"].startswith("எ"))
+    else:
+        kinetic(d,data["phrase"],seg["marks"],elapsed,1156,380)
+        entry = min(1, max(0,(elapsed-.17)/.28))
+        if entry:
+            y = 1460+int(80*(1-entry)**3)
+            d.rounded_rectangle((78,y-103,966,y+103),32,"#232739")
+            label(d,data["tamil"],y,50,MINT,186,805,tamil=True,x=522)
+        label(d,"Repeat it aloud",1630,39,PAPER,70)
+    d.rounded_rectangle((104,1710,935,1718),4,"#414254")
+    d.rounded_rectangle((104,1710,104+831*t/total,1718),4,YELLOW)
+    return im
+
+
 def frame(data, seg, t, total, mode):
     elapsed = t-seg["start"]
     env = seg.get("env", [])
@@ -257,14 +318,10 @@ def frame(data, seg, t, total, mode):
     who = seg.get("who") if seg["kind"]=="line" else None
     im = scene(data["scene"],mode,t,who,elapsed,level,seg.get("close", False))
     d = ImageDraw.Draw(im)
-    if seg["kind"]=="hook":
-        d.rounded_rectangle((65,145,1015,425),48,INK)
-        label(d, data["scene"].upper(),208,32,MINT,66)
-        hook_word = sum(v<=elapsed-.08 for v in seg["marks"])-1
-        label(d, data["hook"],322,59,PAPER,178,active=hook_word)
-    else:
-        d.rounded_rectangle((273,112,807,207),45,INK)
-        label(d,data["scene"].upper(),159,32,MINT,68,480)
+    if seg["kind"] in ("hook","phrase"):
+        return creator_card(im,data,seg,elapsed,t,total)
+    d.rounded_rectangle((273,112,807,207),45,INK)
+    label(d,data["scene"].upper(),159,32,MINT,68,480)
     d.rectangle((0,1128,1080,1920),INK)
     d.rectangle((0,1128,1080*t/total,1139),SUN)
     kind = seg["kind"]
@@ -281,15 +338,10 @@ def frame(data, seg, t, total, mode):
         else:
             label(d,data["tamil"],1440,59,PAPER,305,tamil=True)
     else:
-        tag = {"A":"RAVI","B":"PRIYA"}.get(who, "REPEAT AFTER ME" if kind=="phrase" else "PESALAM ENGLISH")
-        label(d,tag,1221,39,MINT)
-        if kind=="hook":
-            label(d,seg["cue"],1410,66,SUN,260,tamil=seg["cue"].startswith("எ"))
-        else:
-            active = sum(v<=elapsed-.08 for v in seg["marks"])-1
-            label(d,seg["text"],1360,68,PAPER,202,active=active)
-            label(d,data["tamil"] if kind=="phrase" else seg.get("tip",""),
-                  1557,44,MINT,165,tamil=kind=="phrase")
+        active = sum(v<=elapsed-.08 for v in seg["marks"])-1
+        label(d,seg["text"],1324,72,PAPER,286,active=active)
+        label(d,seg.get("tip") or {"A":"Ravi","B":"Priya"}.get(who,""),
+              1557,43,MINT,155)
     label(d,"@pesalam.english",1703,32,"#b6bbd4")
     return im
 

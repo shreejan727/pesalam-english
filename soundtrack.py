@@ -68,16 +68,17 @@ def score(seconds, timeline, mode, path="pad.wav"):
         t = seg["start"]
         kind = seg["kind"]
         if kind=="line":
-            add(t,"pop",680 if seg["who"]=="A" else 870,.13)
+            if seg.get("close"):
+                add(t, "clap", 155, .065)
         elif kind=="question":
             for i in range(3):
-                add(t+i,"bell",660+i*110,.115)
+                add(t+i,"clap",170+i*10,.09)
         elif kind in ("answer","phrase"):
-            add(t-.19,"sweep",285,.085)
-            add(t,"bell",784,.14)
-            add(t+.14,"bell",1046,.11)
+            add(t-.19,"sweep",119,.105)
+            add(t,"kick",78,.20)
+            add(t+.14,"keys",392,.08)
         elif kind=="hook":
-            add(t,"bell",988,.13)
+            add(t,"kick",94,.15)
     with wave.open(path,"wb") as f:
         f.setparams((1,2,RATE,0,"NONE","not compressed"))
         pcm = array("h",(int(32767*max(-1,min(1,v))*min(1,(len(mix)-i)/(.55*RATE)))

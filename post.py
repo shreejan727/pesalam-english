@@ -377,7 +377,8 @@ def render_story(data, style, cta, out, expressive):
         k += 1
     fc = ";".join(parts) + f";{''.join(labels)}amix=inputs={len(labels)}:duration=longest:normalize=0,apad=whole_dur={total:.3f},asplit=2[dialogue][key];"
     fc += ("[1:a]volume=1.15[score];[score][key]sidechaincompress=threshold=0.075:ratio=2:attack=15:release=230[bed];"
-           "[dialogue][bed]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.9:level=false:latency=true[a]")
+           "[dialogue][bed]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.9:level=false:latency=true,"
+           "loudnorm=I=-14:TP=-1.5:LRA=8,aresample=48000[a]")
     run(["ffmpeg", "-y"] + inputs + ["-filter_complex", fc, "-map", "0:v", "-map", "[a]",
          "-t", f"{total:.2f}", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-ac", "2",
          "-movflags", "+faststart", out])
@@ -504,15 +505,20 @@ def main():
         if topic:
             _, style, place, area = topic
     cta = f'Comment {promo["keyword"]} for the guide.' if promo else ""
-    zen = planner.zen_model()
-    for model in (zen, gemini_json if GEMINI_KEY else None):
+    providers = [("DeepSeek", planner.deepseek_model()), ("OpenCode Zen", planner.zen_model()),
+                 ("Gemini", gemini_json if GEMINI_KEY else None)]
+    if os.getenv("POSTER_DIAGNOSTICS"):
+        print("::notice::Configured writers - " + ", ".join(name for name, fn in providers if fn))
+    for provider, model in providers:
         if model is None:
             continue
         try:
             data, key = lessons.generate(model, history, fmt, style, area, place)
+            if os.getenv("POSTER_DIAGNOSTICS"):
+                print(f"::notice::Validated lesson by {provider}")
             break
         except (RuntimeError, ValueError, requests.RequestException, KeyError, IndexError, TypeError) as exc:
-            print(f"Lesson provider failed: {type(exc).__name__}")
+            print(f"{provider} failed: {type(exc).__name__}")
     else:
         if promo or requested not in ("auto", "story"):
             raise RuntimeError("No valid lesson for requested style")
