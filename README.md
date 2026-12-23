@@ -129,8 +129,8 @@ Serve docs/ as a static site. Both seven-day practice packs work without a
 login, payment or tracking. To update the PDFs after editing docs/packs.js,
 run `python -m http.server 8765 --bind 127.0.0.1 --directory docs` and in
 a second terminal run `node build-packs.cjs` with Playwright installed and
-CHROMIUM pointing at the browser executable. The builder tests the mobile
-layout and exercises before printing.
+CHROMIUM pointing at the browser executable. Run `node test-site.cjs` to check the mobile
+layout, practice flows, demos and simulated microphone. Configure published Topmate product URLs in docs/shop.js. Keep full paid kits outside docs and this public repo.
 
 ### Growth experiment
 The daily Reel moves between 09:00, 13:00 and 20:30 IST. Subsequent slots

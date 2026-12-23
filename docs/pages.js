@@ -1,0 +1,46 @@
+const $=s=>document.querySelector(s);
+const modal=$('dialog');
+const kits=[
+ ['spoken','Speak Every Day',49,'Ask for a refund, clear up a mix-up or say no politely. Practise what happens after the first reply.',
+ ['Finding a train','Fixing an order','Asking for a lift','At the pharmacy','Returning a call','Borrowing things','Exchanging a shirt','Setting boundaries','Making a reservation','Tracking a parcel']],
+ ['interview','Interview Ready',99,'Build answers from your own experience. Practise the follow-up questions that can catch you off guard.',
+ ['Self-introduction','Why this company?','Owning a mistake','Handling disagreement','Competing deadlines','Improving a skill','Difficult customers','Learning a tool','Why hire you?','Salary conversations']]
+];
+function cover(i){
+ return `<div class="art ${i?'violet':''}" aria-hidden="true"><div class="book"><small>PESALAM / 0${i+1}</small><strong>${kits[i][1]}</strong><i>${i?'Q&A':'Aa'}</i><small>30 PRACTICE ROUNDS</small></div></div>`;
+}
+function shop(){
+ return `<h2 id="kits">Practice kits</h2><section class="grid">${kits.map(([key,title,price,copy],i)=>`<a class="tile product" href="${key}.html">${cover(i)}<span class="tag">PDF + practice lab</span><h3>${title}</h3><p>${copy}</p><div class="row"><b class="price">₹${price}</b><b>See inside →</b></div></a>`).join('')}</section>`;
+}
+function home(){
+ return `<header class="hero"><div><small>Spoken English for Tamil speakers</small><h1>Find the words.<br><em>Say it out loud.</em></h1><p lang="ta">தமிழில் யோசிச்சதை ஆங்கிலத்தில் சொல்லிப் பழகலாம்.</p><div class="actions"><a class="btn" href="#free">Try for free ↓</a><a href="#kits">Explore kits</a></div></div><figure><img src="cafe.webp" alt="Two friends talking over coffee"><b>How do I say this?</b></figure></header>
+ <h2 id="free">What do you need today?</h2><section class="grid">
+ <a class="tile mint" href="messages.html"><small>01　 /　 FREE MESSAGE WRITER</small><h3>“Leave epdi kekkuradhu?”</h3><p>Choose a situation in Tamil. Get a polite English message for work, college or an interview. Edit and copy it.</p><strong>Write a message →</strong></a>
+ <a class="tile gold" href="practice.html"><small>02　 /　 FREE SPEAKING STUDIO</small><h3>“Pesumbodhu stuck aagudhu.”</h3><p>Hear a line, record your own reply and compare two attempts. Choose from 14 everyday and interview scenes.</p><strong>Try speaking →</strong></a></section>
+ ${shop()}<h2>Bonus practice</h2><div class="actions"><button class="light" onclick="quiz()">Find my mistakes</button><button class="light" onclick="intro()">Build my introduction</button></div>`;
+}
+function product(i){
+ const [key,title,price,copy,units]=kits[i];
+ const url=checkout[key];
+ const valid=/^https:\/\/(?:www\.)?topmate\.io\/[\w-]+\/[\w-]+\/?$/.test(url);
+ return `<a class="back" href="index.html#kits">← All kits</a><section class="detail">${cover(i)}
+ <div><small>10 DAYS　 /　 ENGLISH + TAMIL</small><h1>${title}</h1><p>${copy}</p><b>₹${price} · One-time purchase</b><p>32-page workbook + 10 timed browser sessions</p><div class="actions"><a class="btn" href="${key}-sample.pdf">Read 3 sample pages</a><button class="light" onclick="trial(${i})">Try day 1</button></div></div></section>
+ <div class="narrow"><h2>Inside a session</h2><aside>${i?'“I am a hard worker.” What can you say that an interviewer can verify?':'“I want another.” How can you tell a shop assistant exactly what you need?'}</aside>
+ <blockquote>${i?'I studied accounting. During our college festival I reconciled receipts for five stalls. I want to use that attention to detail in billing.':'Do you have this shirt in the next size up?'}</blockquote>
+ <p lang="ta">${i?'உங்களுடைய அனுபவத்திலிருந்து ஒரு குறிப்பிட்ட சம்பவத்தைச் சொல்லிப் பழகுங்கள்.':'எந்தப் பொருள், என்ன மாற்றம் என்று தெளிவாகச் சொல்லிப் பழகுங்கள்.'}</p>
+ <h2>What you’ll practise</h2>
+ <ol><li><b>Speak.</b> Give your answer before reading the example.</li><li><b>Repair.</b> Compare a weak answer with a stronger one and respond to a follow-up.</li><li><b>Try again.</b> Translate a Tamil cue, tackle a new case and check your response against three criteria.</li></ol>
+ <details open><summary>All 10 topics</summary><ol>${units.map(x=>'<li>'+x+'</li>').join('')}</ol></details>
+ <details><summary>How do I use the files on my phone?</summary><p>Unzip the kit. Read the PDF in a PDF reader. Open the HTML lab in a browser that supports local JavaScript. A file preview may only show the text. Export your answers before closing the tab.</p></details>
+ <details><summary>Does someone grade my answers?</summary><p>This is self-guided practice. The lab includes a timer, model replies, a checklist and notes export. There is no live tutor or automatic pronunciation score.</p></details>
+ <div class="checkout"><h3>${title} · ₹${price}</h3><p>Workbook and practice lab in one ZIP.</p>${valid?`<a class="btn" href="${url}">Continue to Topmate →</a><p class="muted">Check the final price and delivery details on Topmate before paying.</p>`:'<b>Coming soon on Topmate</b><p>Checkout is closed. Try the first session free.</p><button onclick="trial('+i+')">Start free session</button>'}</div></div>`;
+}
+function trial(i){
+ openTool('<iframe sandbox="allow-scripts allow-downloads" title="First practice session" style="width:100%;height:70vh;border:0"></iframe>');
+ $('#card iframe').srcdoc=demos[i];
+}
+const page=document.body.dataset.page;
+$('main').innerHTML=page==='index'?home():page==='messages'?writer():page==='practice'?studio():product(Number(page==='interview'));
+if(page==='messages')initWriter();
+if(page==='practice')initStudio();
+if(location.hash)document.getElementById(location.hash.slice(1))?.scrollIntoView();
