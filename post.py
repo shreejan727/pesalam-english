@@ -1,3 +1,4 @@
+import growth
 import os, json, time, random, asyncio, subprocess, math, re, array, datetime
 import requests
 import lessons
@@ -504,8 +505,8 @@ def morning_reel(items, now):
 
 def skip_morning_reel():
     now = datetime.datetime.now(IST)
-    if now.hour < 9 or now.hour >= 18:
-        print("::notice::Outside morning Reel recovery window")
+    if now.hour < 9 or now.hour >= 23:
+        print("::notice::Outside daily Reel recovery window")
         return True
     result = requests.get(f"{IG_BASE}/{IG_ID}/media", headers=ig_headers(),
                           params={"fields":"media_product_type,timestamp,permalink","limit":25},
@@ -572,6 +573,8 @@ def main():
     print("Lesson:", key)
     if fmt == "reel":
         data["visual"] = studio.next_visual(history)
+        if not DRY_RUN and not promo:
+            data["visual"], tomorrow_slot = growth.choose(data["visual"], studio.VISUALS)
         print("::notice::Reel style " + data["visual"])
     media = (build_story_reel(data, style, cta) if fmt=="reel" else
              studio.carousel(data, style, cta or "Save this for practice", random.randrange(3)))
@@ -585,6 +588,8 @@ def main():
     history.append(key)
     save_history(history)
     report_permalink(media_id)
+    if fmt == "reel" and not promo:
+        growth.record(media_id, data["visual"], style, tomorrow_slot)
     notify(f"Posted {fmt} to Instagram: {key} (id {media_id})")
     print("Posted successfully")
 

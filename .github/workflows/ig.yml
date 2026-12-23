@@ -29,7 +29,9 @@ on:
   # Automatic posting (GitHub uses UTC time):
   schedule:
     - cron: "30 3 * * *"    # 09:00 IST -> reel
-    - cron: "17 5 * * *"    # 10:47 IST -> check for missed reel
+    - cron: "30 7 * * *"    # 13:00 IST
+    - cron: "0 15 * * *"    # 20:30 IST
+    - cron: "17 16 * * *"   # 21:47 IST recovery
     - cron: "30 12 * * *"   # 06:00 PM IST -> carousel
 
 permissions:
@@ -40,7 +42,35 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  decide:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      ready: ${{ steps.slot.outputs.ready }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - id: slot
+        env:
+          CHECK: ${{ github.event_name == 'schedule' && github.event.schedule != '30 12 * * *' }}
+          IG_TOKEN: ${{ github.event_name == 'schedule' && secrets.IG_TOKEN || '' }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+        run: |
+          ready=true
+          if [ "$CHECK" = true ]; then
+            ready=$(python3 growth.py)
+            if [ "$ready" = true ]; then
+              python3 -m pip install requests
+              ready=$(python3 insights.py --due)
+            fi
+          fi
+          echo "ready=$ready" >> "$GITHUB_OUTPUT"
+
   writer:
+    needs: decide
+    if: needs.decide.outputs.ready == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -69,8 +99,8 @@ jobs:
           python agent_writer.py
 
   post:
-    needs: writer
-    if: ${{ !cancelled() }}
+    needs: [decide, writer]
+    if: ${{ !cancelled() && needs.decide.outputs.ready == 'true' }}
     runs-on: ubuntu-24.04
     # Rendering + uploading + Instagram's container wait loops can take ~25 min
     # for a carousel, so keep enough headroom above the steps' own timeouts.
@@ -202,6 +232,6 @@ jobs:
           if [ -f used.json ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add used.json
+            git add used.json reels.json
             git diff --cached --quiet || (git commit -m "Update used.json" && git pull --rebase && git push)
           fi

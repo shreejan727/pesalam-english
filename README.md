@@ -116,7 +116,7 @@ For a preview select this branch, reel, story, value and keep dry run checked.
 
 ## Daily Reel rotation
 
-The 09:00 IST Reel cycles through Warm Canvas, Clean Tech, Chalk Talk,
+The scheduled Reel initially cycles through Warm Canvas, Clean Tech, Chalk Talk,
 Software Walkthrough, Pop Info, Data Story and Creator Motion Graphics.
 These are portrait adaptations drawn in Pillow. The characters, captions and
 location remain tied to the script. Data Story visualizes playback progress.
@@ -131,3 +131,17 @@ run `python -m http.server 8765 --bind 127.0.0.1 --directory docs` and in
 a second terminal run `node build-packs.cjs` with Playwright installed and
 CHROMIUM pointing at the browser executable. The builder tests the mobile
 layout and exercises before printing.
+
+### Growth experiment
+The daily Reel moves between 09:00, 13:00 and 20:30 IST. Subsequent slots
+and 21:47 can recover a missed post. The 18:00 carousel is independent.
+Instagram is checked before writing and again before rendering scheduled Reels.
+The public reels.json contains media IDs, time, style, lesson type and the
+next suggested slot. No tokens or raw Insights counts are stored there.
+
+After 30 tracked non-promo Reels, fetch current lifetime metrics for recent
+posts aged 2–45 days. Compare median reach + 5 × (saves + shares) by visual
+and separately by actual time within one hour of a slot. Require three samples
+per option. Use the leader on three of five turns, avoiding immediate visual
+repeats on those turns. Otherwise continue rotation. These are directional
+comparisons since exposure duration, audience and lesson topics vary.
