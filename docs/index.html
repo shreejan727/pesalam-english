@@ -5,19 +5,19 @@
 <title>Pesalam English • Spoken English through Tamil</title>
 <meta name="description" content="Practise everyday English and interview answers with Tamil meanings, free seven-day exercises and printable workbooks.">
 <link rel="stylesheet" href="style.css">
-<nav><strong><i aria-hidden="true">•••</i> Pesalam English</strong><a href="#shop">Workbooks ↓</a></nav>
+<nav><strong><i aria-hidden="true">•••</i> Pesalam English</strong><a href="#shop">Practice kits ↓</a></nav>
 <main>
 <header><div>
 <small>ENGLISH THROUGH TAMIL</small>
-<h1>Think in Tamil.<br><em>Speak in English.</em></h1>
-<p lang="ta">தினமும் ஒரு வாக்கியம் பேசிப் பழகலாம்!</p>
-<a class="cta" href="#practice">Start for free →</a>
+<h1>“Did you go?”<br><em>“Did you went?”</em></h1>
+<p lang="ta">எது சரி? ஏன்? தமிழில் தெரிஞ்சுக்கலாம்.</p>
+<button class="cta" onclick="quiz()">Take the 8-question test →</button>
 </div><figure><img src="cafe.webp" alt="Ravi and Priya practising English at a café"><b>Shall we start?</b></figure></header>
 <h2 id="practice">Practise for free</h2>
 <section aria-label="Free practice"></section>
 <h2 id="shop">Take it further</h2>
 <section class="store" aria-label="Paid workbooks"></section>
-<p class="note">Payment and PDF delivery through Topmate once available.</p>
+<p class="note">Payment and kit delivery through Topmate once available.</p>
 </main>
 <footer><a href="https://www.instagram.com/pesalam.english/">@pesalam.english →</a><a href="https://www.instagram.com/reel/DhQx11eBWNc/">Try a Reel quiz →</a></footer>
 <dialog><form method="dialog"><button style="float:right" aria-label="Close">×</button></form><div id="card"></div></dialog>
@@ -29,16 +29,24 @@ function show(i,j){
  if(!modal.open)modal.showModal();
 }
 </script>
-<script src="shop.js"></script>
+<script src="tools.js"></script>
+<script src="demo.js"></script><script src="shop.js"></script>
 <script>
 document.querySelector('section').innerHTML=packs.map((p,i)=>`
-<article><small>FREE　 /　 7 DAYS</small><h3>${p.title}</h3><p>${p.intro}</p>
-<div><button onclick="show(${i},0)">Practise now →</button> <a href="${p.slug}.pdf" download>Get PDF ↓</a></div></article>`).join('');
-
+<article><small>FREE　 /　 ${i?'PERSONAL SCRIPT':'8 QUESTIONS'}</small>
+<h3>${i?'Build your self-introduction':'Find your English mistakes'}</h3>
+<p>${i?'Turn five details into an interview answer. Check the speaking time and save your script.':'Get Tamil explanations and a second round just for the patterns you missed.'}</p>
+<div><button onclick="${i?'intro':'quiz'}()">${i?'Build my answer':'Test my English'} →</button></div>
+<details><summary>Bonus • 7-day ${p.title} pack</summary>
+<button onclick="show(${i},0)">Practise now</button> <a href="${p.slug}.pdf" download>Get PDF ↓</a></details></article>`).join('');
 const books=[
- ['spoken','Speak Every Day','Practise asking for help, fixing mix-ups and making plans in 10 role-plays. Includes Tamil hints and common mistakes.'],
- ['interview','Interview Ready','Build 10 answers from your own experience with model responses, Tamil coaching notes and follow-up questions.']
+ ['spoken','Speak Every Day','Handle 10 conversations, from a wrong order to a missing parcel. Try a surprise follow-up, compare your reply and practise again. Includes a printable workbook.'],
+ ['interview','Interview Ready','Rehearse 10 interview questions on a timer. Build a personal answer bank, tackle follow-ups and export your notes. Includes a printable workbook.']
 ];
+function previewKit(i){
+ openTool('<iframe title="Practice kit demo" style="width:100%;height:70vh;border:none" sandbox="allow-scripts allow-downloads"></iframe>');
+ card.querySelector('iframe').srcdoc=demos[i];
+}
 function buy(key){
  const link=checkout[key];
  if(/^https:\/\/(www\.)?topmate\.io\/[\w-]+\/[\w/-]+$/.test(link)){
@@ -48,6 +56,6 @@ function buy(key){
 }
 document.querySelector('.store').innerHTML=books.map(([key,title,copy],i)=>`
 <article><div class="cover" aria-hidden="true"><small>PESALAM　/　0${i+1}</small><strong>${title}</strong><b>✳</b></div>
-<div><small>PAID　 /　 PDF</small><h3>${title}</h3><p>${copy}</p>${buy(key)}</div></article>`).join('');
-if(document.querySelectorAll('.store a').length===2)document.querySelector('.note').textContent='Payment and PDF delivery through Topmate.';
+<div><small>PAID　 /　 KIT</small><h3>${title}</h3><p>${copy}</p><button onclick="previewKit(${i})">Try session 1 →</button><br>${buy(key)}</div></article>`).join('');
+if(document.querySelectorAll('.store a').length===2)document.querySelector('.note').textContent='Payment and kit delivery through Topmate.';
 </script></html>

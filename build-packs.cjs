@@ -7,10 +7,10 @@ const {chromium}=require('playwright');
  if(!await page.evaluate(()=>document.body.scrollWidth<=innerWidth))throw Error('mobile overflow');
  const data=await page.evaluate(()=>packs);
  for(const [i,p] of data.entries()){
- await page.locator('article button').nth(i).click();
+ await page.evaluate(i=>show(i,0), i);
  for(const row of p.lessons){
- await page.click('summary');
- if(!await page.locator('details').isVisible()||!(await page.innerText('details')).includes(row[5]))throw Error('missing answer');
+ await page.click('#card summary');
+ if(!await page.locator('#card details').isVisible()||!(await page.innerText('#card details')).includes(row[5]))throw Error('missing answer');
  await page.click('#card button');
  }
  await page.keyboard.press('Escape');

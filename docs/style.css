@@ -47,3 +47,9 @@ figure{width:100%;height:54vw;max-height:260px}figure b{bottom:auto;top:5%;left:
 article{padding:21px}section{gap:13px}h2{font-size:28px;margin:24px 0 12px}
 .store article{flex-direction:row;gap:14px;padding:16px}.cover{flex-basis:90px;padding:10px}.cover strong{font-size:16px}.store h3{font-size:21px}
 }
+progress,input,select{width:100%;accent-color:#5832b3;margin:6px 0 13px}
+input,select,textarea{padding:12px;border:1px solid #9892b1;border-radius:10px;font:16px Arial}
+#answers button{border-radius:12px;width:100%;text-align:left}
+button:disabled{cursor:default}
+#result{overflow-wrap:anywhere}
+#result blockquote{background:#dcf4eb;border-radius:14px;padding:14px;font-size:19px;line-height:1.4}
