@@ -490,11 +490,43 @@ def pick_format():
     return "reel" if ist.hour < 16 else "carousel"
 
 
+IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
+
+
+def morning_reel(items, now):
+    start = now.astimezone(IST).replace(hour=9, minute=0, second=0, microsecond=0)
+    for item in items:
+        stamp = datetime.datetime.fromisoformat(item["timestamp"].replace("Z", "+00:00"))
+        if stamp >= start and item["media_product_type"] == "REELS":
+            return item
+    return None
+
+
+def skip_morning_reel():
+    now = datetime.datetime.now(IST)
+    if now.hour < 9 or now.hour >= 18:
+        print("::notice::Outside morning Reel recovery window")
+        return True
+    result = requests.get(f"{IG_BASE}/{IG_ID}/media", headers=ig_headers(),
+                          params={"fields":"media_product_type,timestamp,permalink","limit":25},
+                          timeout=30)
+    result.raise_for_status()
+    existing = morning_reel(result.json()["data"], now)
+    if existing:
+        print("::notice::Morning Reel already published " + existing["permalink"])
+        return True
+    print("::notice::No Reel since 09:00 IST")
+    return False
+
+
 def main():
     history = load_history()
     fmt = pick_format()
     if not DRY_RUN and not IG_TOKEN:
         raise RuntimeError("Need IG_TOKEN to publish")
+    if not DRY_RUN and fmt == "reel" and os.getenv("DAILY_REEL") == "true":
+        if skip_morning_reel():
+            return
     promo = promotion(history)
     requested = os.getenv("LESSON_STYLE") or "auto"
     style = lessons.choose(history, fmt, requested)

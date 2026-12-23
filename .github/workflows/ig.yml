@@ -18,6 +18,10 @@ on:
         type: choice
         default: auto
         options: [auto, promo, value]
+      recover_morning:
+        description: "Check Instagram before making up a missed morning Reel"
+        type: boolean
+        default: false
       dry_run:
         description: "Dry run (build files, do not publish)"
         type: boolean
@@ -25,6 +29,7 @@ on:
   # Automatic posting (GitHub uses UTC time):
   schedule:
     - cron: "30 3 * * *"    # 09:00 IST -> reel
+    - cron: "17 5 * * *"    # 10:47 IST -> check for missed reel
     - cron: "30 12 * * *"   # 06:00 PM IST -> carousel
 
 permissions:
@@ -54,7 +59,7 @@ jobs:
         continue-on-error: true
         env:
           LESSON_STYLE: ${{ inputs.lesson_style || 'auto' }}
-          POST_FORMAT: ${{ inputs.post_format || (github.event.schedule == '30 3 * * *' && 'reel' || 'carousel') }}
+          POST_FORMAT: ${{ inputs.post_format || (github.event.schedule != '30 12 * * *' && 'reel' || 'carousel') }}
           TREND_TOPICS: ${{ vars.TREND_TOPICS || 'true' }}
           POSTER_DIAGNOSTICS: "true"
         run: |
@@ -147,6 +152,7 @@ jobs:
 
       - name: Run poster
         env:
+          DAILY_REEL: ${{ (github.event_name == 'schedule' || inputs.recover_morning) && 'true' || 'false' }}
           WRITER_PLAN: ${{ needs.writer.outputs.plan }}
           POSTER_DIAGNOSTICS: "true"
           TREND_TOPICS: ${{ vars.TREND_TOPICS || 'true' }}
@@ -164,7 +170,7 @@ jobs:
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
           ENABLE_PROMOS: ${{ vars.ENABLE_PROMOS }}
           LESSON_STYLE: ${{ inputs.lesson_style || 'auto' }}
-          POST_FORMAT: ${{ inputs.post_format || (github.event.schedule == '30 3 * * *' && 'reel' || 'carousel') }}
+          POST_FORMAT: ${{ inputs.post_format || (github.event.schedule != '30 12 * * *' && 'reel' || 'carousel') }}
           POST_TYPE: ${{ inputs.post_type || 'auto' }}
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
           # Optional: set these under Settings > Secrets and variables > Actions > Variables
