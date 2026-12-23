@@ -40,3 +40,9 @@ dialog{width:min(95vw,610px);border:0;border-radius:22px;color:inherit;padding:2
  .product .row{font-size:14px;gap:4px}.price{font-size:18px}.detail .art{padding:28px 0}.detail .book{scale:1;width:140px}.detail .book strong{font-size:26px}
  h2{margin:30px 0 15px}.actions{gap:8px}.actions button,.actions a{font-size:15px;padding:13px 16px}.back{margin-bottom:14px}footer{font-size:12px}
 }
+.guide{overflow-wrap:anywhere}
+.guide li{margin-bottom:12px}
+.guide ol{padding-left:22px}
+.reviews{margin-top:34px;padding:24px;background:#e8f7ef;border-radius:22px}
+.reviews h2{font-size:29px;margin:0 0 14px}
+.reviews blockquote{background:white;font-size:18px}

@@ -13,8 +13,8 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
  if(width===390)await p.screenshot({path:'/tmp/'+name+'.png',fullPage:true});
  }
  if(name==='index'){
- await p.click('[onclick="quiz()"]');await p.click('#answers button');await p.keyboard.press('Escape');
- await p.click('[onclick="intro()"]');await p.click('#example');assert.match(await p.innerText('#result'),/Meena/);await p.keyboard.press('Escape');
+ await p.click('[onclick="quiz()"]');await p.click('#answers button');await p.click('dialog form button');
+ await p.click('[onclick="intro()"]');await p.click('#example');assert.match(await p.innerText('#result'),/Meena/);await p.click('dialog form button');
  assert.equal(await p.locator('.product').count(),2);
  }else if(name==='messages'){
  for(let i=0;i<12;i++){
@@ -30,8 +30,13 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
  await p.click('#next');assert.equal(await p.locator('audio').count(),0);
  }else{
  await p.click('button.light');await p.frameLocator('iframe').locator('#time').click();
- await p.keyboard.press('Escape');
- assert.equal(await p.locator('.checkout a').count(),0);
+ await p.click('dialog form button');
+ const url='https://topmate.io/thewealthaura/'+(name==='spoken'?'2477009':'2477082');
+ assert.equal(await p.locator('.checkout a').getAttribute('href'),url);
+ assert.equal(await p.locator('.detail a[href^="https"]').getAttribute('href'),url);
+ await p.click('.guide summary');
+ assert.match(await p.innerText('.guide'),/Export notes/);
+ assert.equal(await p.locator('.reviews').count(),1);
  assert(await p.evaluate(name=>{checkout[name]='https://topmate.io/example/123';return product(+(name==='interview')).includes('Continue to Topmate')},name));
  }}
  assert.deepEqual(issues,[]);
