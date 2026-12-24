@@ -77,5 +77,6 @@
  "carousel|campus|@Classroom|Is this our chemistry exam today?|Did I get the date wrong?|Could you double check the timetable?|I must have misread the notice.|Are we on the same page?|Let me re-read the instructions.",
  "reel|mistake|@Airport|My bag is too heavy!|Could you please waive the fee?",
  "carousel|story|@Cafe|Wait, the movie starts in ten minutes?|Could you double-check that?|I must have misread it.|That makes more sense.|Let us make it quick.|Do you want to split this?",
- "reel|office|@Office|Heavy rain stalled my commute.|Could you please extend my deadline until noon?"
+ "reel|office|@Office|Heavy rain stalled my commute.|Could you please extend my deadline until noon?",
+ "carousel|quiz|@Airport|My carry-on bag is too heavy!|Could you weigh my bag?|Is this bag permitted?|Can I check this in?|Do I need a tag?|Where is the scale?"
 ]
