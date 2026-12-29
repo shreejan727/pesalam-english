@@ -85,5 +85,6 @@
  "reel|quiz|@Bookshop|This shelf is completely empty!|Where are the thriller novels kept?",
  "carousel|campus|@Bookshop|Why is this romance novel in biology?|Could you help me out?|I think there is a mix-up.|Are you pulling my leg?|Let me make it up to you.|Can you point me in the right direction?",
  "reel|story|@Cafe|Wait, did India just lose?|Are you sure about that?",
- "carousel|travel|@Metro|Wait, did we skip the Vadapalani stop?|Does this train stop at Vadapalani?|Is this the right side to get off?|Which station comes after Ashok Nagar?|Could you help me with the route?|Did I miss the station?"
+ "carousel|travel|@Metro|Wait, did we skip the Vadapalani stop?|Does this train stop at Vadapalani?|Is this the right side to get off?|Which station comes after Ashok Nagar?|Could you help me with the route?|Did I miss the station?",
+ "reel|story|@Classroom|Why is this lecture empty?|Are we in the right room?"
 ]
