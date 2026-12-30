@@ -87,5 +87,6 @@
  "reel|story|@Cafe|Wait, did India just lose?|Are you sure about that?",
  "carousel|travel|@Metro|Wait, did we skip the Vadapalani stop?|Does this train stop at Vadapalani?|Is this the right side to get off?|Which station comes after Ashok Nagar?|Could you help me with the route?|Did I miss the station?",
  "reel|story|@Classroom|Why is this lecture empty?|Are we in the right room?",
- "carousel|story|@Market|Wait, are these watermelons empty inside?|How much for this one?|Is this fresh?|May I taste it?|Do you have any others?|I will take it."
+ "carousel|story|@Market|Wait, are these watermelons empty inside?|How much for this one?|Is this fresh?|May I taste it?|Do you have any others?|I will take it.",
+ "reel|phone|@Video call|Can you hear me clearly?|Could you repeat that, please?"
 ]
