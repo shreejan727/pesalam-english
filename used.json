@@ -89,5 +89,6 @@
  "reel|story|@Classroom|Why is this lecture empty?|Are we in the right room?",
  "carousel|story|@Market|Wait, are these watermelons empty inside?|How much for this one?|Is this fresh?|May I taste it?|Do you have any others?|I will take it.",
  "reel|phone|@Video call|Can you hear me clearly?|Could you repeat that, please?",
- "carousel|phone|@Video call|You are frozen, what did you say?|You are breaking up|Your screen is frozen|I missed the last part|Can you speak louder?|Let us reconnect"
+ "carousel|phone|@Video call|You are frozen, what did you say?|You are breaking up|Your screen is frozen|I missed the last part|Can you speak louder?|Let us reconnect",
+ "reel|campus|@Bookshop|Why is my textbook under romance?|Is there a mistake here?"
 ]
