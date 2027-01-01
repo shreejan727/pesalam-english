@@ -91,5 +91,6 @@
  "reel|phone|@Video call|Can you hear me clearly?|Could you repeat that, please?",
  "carousel|phone|@Video call|You are frozen, what did you say?|You are breaking up|Your screen is frozen|I missed the last part|Can you speak louder?|Let us reconnect",
  "reel|campus|@Bookshop|Why is my textbook under romance?|Is there a mistake here?",
- "carousel|story|@Cafe|Wait, the movie is starting now?|I think I made a mistake|Could you clarify the time?|That sounds like a misunderstanding|Let us clear this up|It was a simple error"
+ "carousel|story|@Cafe|Wait, the movie is starting now?|I think I made a mistake|Could you clarify the time?|That sounds like a misunderstanding|Let us clear this up|It was a simple error",
+ "reel|story|@Airport|Wait, my boarding pass is gone?|Could you please reprint my pass?"
 ]
