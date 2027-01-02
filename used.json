@@ -93,5 +93,6 @@
  "reel|campus|@Bookshop|Why is my textbook under romance?|Is there a mistake here?",
  "carousel|story|@Cafe|Wait, the movie is starting now?|I think I made a mistake|Could you clarify the time?|That sounds like a misunderstanding|Let us clear this up|It was a simple error",
  "reel|story|@Airport|Wait, my boarding pass is gone?|Could you please reprint my pass?",
- "carousel|mistake|@Bookshop|Wait, why is this book shelf empty?|Do you have this in stock?|Could you check the inventory?|Is there a later edition?|Can I pre-order this title?|Where is the fiction section?"
+ "carousel|mistake|@Bookshop|Wait, why is this book shelf empty?|Do you have this in stock?|Could you check the inventory?|Is there a later edition?|Can I pre-order this title?|Where is the fiction section?",
+ "reel|confidence|@Cafe|Wait, you ordered black coffee?|I'd rather have something else."
 ]
